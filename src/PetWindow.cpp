@@ -48,13 +48,9 @@ constexpr qint64 kBlinkDurationMs = 150;
 // a completely different shape, so its saved position has to be discarded.
 constexpr int kConfigVersion = 2;
 
-// How quickly each paw chases its target, per second.  Higher is snappier.
-constexpr qreal kLeftPawEase  = 22.0;
-constexpr qreal kRightPawEase = 14.0;
-
-// The right paw only travels a little: a hand moves a mouse, it does not walk
-// it across the desk.
-constexpr qreal kMouseTravel = 7.0;
+// How quickly things chase their targets, per second.  Higher is snappier.
+constexpr qreal kLeftPawEase = 22.0;  // the paw must land on the key promptly
+constexpr qreal kMouseEase   = 11.0;  // the hand dragging the mouse lags a little
 
 QString configFilePath()
 {
@@ -99,6 +95,9 @@ PetWindow::PetWindow(QWidget *parent)
     loadConfig();
 
     m_clock.start();
+
+    m_mouseTravel = PetRenderer::mouseTravelRect();
+    m_mousePos = PetRenderer::mouseRestPosition();
 
     m_leftPawPos = PetRenderer::leftPawRestPosition();
     m_leftPawTarget = m_leftPawPos;
@@ -310,31 +309,43 @@ void PetWindow::onMouseButtonActivity(int btn, bool down)
     m_frame.mouseButtons[btn] = down;
 }
 
+// Maps the real cursor onto the mouse pad.  Absolute, not relative: the mouse
+// on the pad mirrors *where* the pointer is, which is what makes it read as a
+// mirror of your hand rather than a jitter that decays.
+QPointF PetWindow::cursorToPadPosition() const
+{
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return PetRenderer::mouseRestPosition();
+
+    // The virtual desktop, so a multi-monitor setup still spans the full range
+    // instead of pinning the mouse to one edge whenever the pointer leaves the
+    // primary screen.
+    const QRect virt = screen->virtualGeometry();
+    if (virt.width() <= 0 || virt.height() <= 0)
+        return PetRenderer::mouseRestPosition();
+
+    const QPoint cursor = QCursor::pos();
+    const qreal nx = qBound(0.0, (cursor.x() - virt.left()) / qreal(virt.width()), 1.0);
+    const qreal ny = qBound(0.0, (cursor.y() - virt.top()) / qreal(virt.height()), 1.0);
+
+    return QPointF(m_mouseTravel.left() + nx * m_mouseTravel.width(),
+                   m_mouseTravel.top() + ny * m_mouseTravel.height());
+}
+
 void PetWindow::updatePaws(qreal dt)
 {
     // --- left paw: chase the key, press while anything is held -------------
     m_leftPawPos += (m_leftPawTarget - m_leftPawPos) * easeFactor(kLeftPawEase, dt);
 
     const bool holdingKey = !m_pressedKeys.isEmpty();
-    const qreal wantedPress = holdingKey ? 1.0 : 0.0;
-    m_leftPawPress += (wantedPress - m_leftPawPress) * easeFactor(30.0, dt);
+    m_leftPawPress += ((holdingKey ? 1.0 : 0.0) - m_leftPawPress) * easeFactor(30.0, dt);
 
-    // --- right paw: mirrored from the real cursor's motion -----------------
-    const QPoint cursor = QCursor::pos();
-    if (m_haveCursorPos) {
-        const QPoint d = cursor - m_lastCursorPos;
-        // Scale the cursor's travel right down, then let it spring back to the
-        // mouse's resting spot, so the paw reads as a hand nudging a mouse
-        // rather than the mouse itself sliding across the desk.
-        m_rightPawOffset += QPointF(d.x(), d.y()) * 0.045;
-        m_rightPawOffset.setX(qBound(-kMouseTravel, m_rightPawOffset.x(), kMouseTravel));
-        m_rightPawOffset.setY(qBound(-kMouseTravel, m_rightPawOffset.y(), kMouseTravel));
-    }
-    m_lastCursorPos = cursor;
-    m_haveCursorPos = true;
+    // --- the mouse itself follows the cursor --------------------------------
+    const QPointF wanted = cursorToPadPosition();
+    m_mousePos += (wanted - m_mousePos) * easeFactor(kMouseEase, dt);
 
-    m_rightPawOffset *= std::exp(-3.2 * dt);
-
+    // --- right paw presses with any button ----------------------------------
     const bool anyButton = m_frame.mouseButtons[MBtnLeft] || m_frame.mouseButtons[MBtnRight]
                            || m_frame.mouseButtons[MBtnMiddle] || m_frame.mouseButtons[MBtnX1]
                            || m_frame.mouseButtons[MBtnX2];
@@ -684,7 +695,7 @@ void PetWindow::tick()
     m_frame.pressedKeys = m_pressedKeys;
     m_frame.leftPaw = m_leftPawPos;
     m_frame.leftPawPress = m_leftPawPress;
-    m_frame.rightPawOffset = m_rightPawOffset;
+    m_frame.mousePos = m_mousePos;
     m_frame.rightPawPress = m_rightPawPress;
 
     updateGaze();

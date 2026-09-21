@@ -293,6 +293,7 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
     frame.time = 0.4;
     frame.mood = Mood::Idle;
     frame.leftPaw = PetRenderer::leftPawRestPosition();
+    frame.mousePos = PetRenderer::mouseRestPosition();
     frame.blink = 0.0;
 
     // Keys arrive as a comma-separated list of names, e.g. "A,S,Space".
@@ -325,7 +326,14 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
         }
         frame.mouseButtons[it.value()] = true;
         frame.rightPawPress = 1.0;
-        frame.rightPawOffset = QPointF(2.5, -1.5);
+    }
+
+    // Nudge the mouse off-centre so a still render still shows that it tracks
+    // the pointer, rather than sitting dead centre on the pad.
+    if (!btnNames.isEmpty()) {
+        const QRectF travel = PetRenderer::mouseTravelRect();
+        frame.mousePos = QPointF(travel.left() + travel.width() * 0.34,
+                                 travel.top() + travel.height() * 0.30);
     }
 
     {

@@ -54,6 +54,7 @@ private:
     void updateGaze();
     void updateFrameInterval();
     void updatePaws(qreal dtSeconds);
+    QPointF cursorToPadPosition() const;
 
     // --- configuration ----------------------------------------------------
     void buildMenu();
@@ -110,16 +111,15 @@ private:
     QPoint m_dragOffset;
     bool   m_dragMoved = false;
 
-    // Paw animation.  Targets come from the input, positions are eased towards
-    // them so the paws glide instead of teleporting.
+    // Animation state.  Targets come from the input, positions are eased
+    // towards them so nothing teleports.
     QPointF m_leftPawPos;
     QPointF m_leftPawTarget;
     qreal   m_leftPawPress = 0.0;
 
-    QPointF m_rightPawOffset;
+    QPointF m_mousePos;          // the mouse on its pad
+    QRectF  m_mouseTravel;       // cached from the renderer
     qreal   m_rightPawPress = 0.0;
-    QPoint  m_lastCursorPos;
-    bool    m_haveCursorPos = false;
 
     QString m_bubble;
     qint64  m_bubbleUntil = 0;

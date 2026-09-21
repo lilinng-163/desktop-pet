@@ -15,6 +15,7 @@
 #include <QColor>
 #include <QIcon>
 #include <QPointF>
+#include <QRectF>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -44,12 +45,14 @@ struct PetFrame {
     QSet<quint32> pressedKeys;               // virtual keys currently down
     bool          mouseButtons[MBtnCount] = {false, false, false, false, false};
 
-    // --- paw state, in canvas coordinates ---------------------------------
-    // Smoothed by the window so the paws glide instead of teleporting.
-    QPointF leftPaw;            // over the keyboard
+    // --- positions, all in desk-surface units (see the renderer) ----------
+    // The paws are smoothed by the window so they glide instead of
+    // teleporting; mousePos is where the mouse sits on its pad, which the
+    // window derives from the real cursor's position on screen.
+    QPointF leftPaw;             // over the keyboard
     qreal   leftPawPress  = 0.0; // 0 = hovering, 1 = key fully depressed
-    QPointF rightPawOffset;     // displacement from the mouse's centre
-    qreal   rightPawPress = 0.0;
+    QPointF mousePos;            // on the mouse pad
+    qreal   rightPawPress = 0.0; // 0 = resting, 1 = button held
 
     QString bubble;             // speech bubble text, empty for none
     qreal   bubbleOpacity = 0.0;
@@ -67,14 +70,16 @@ public:
     // Canvas units, so the window can size and position itself consistently.
     static QSize canvasUnits();
 
-    // Canvas-space geometry the window needs in order to aim the left paw at a
-    // key: the centre of that key's cap, and whether the key is on the board.
+    // Desk-surface geometry the window needs in order to drive the paws and
+    // the mouse.  All of it is in the same unit space that PetFrame carries.
     static QPointF keyCentre(quint32 vk);
     static bool    hasKey(quint32 vk);
     // Where the left paw rests when nothing is held down.
     static QPointF leftPawRestPosition();
-    // Centre of the drawn mouse.
-    static QPointF mouseCentre();
+    // The area the mouse's centre may occupy on its pad.  The window maps the
+    // real cursor's normalised screen position onto this rectangle.
+    static QRectF  mouseTravelRect();
+    static QPointF mouseRestPosition();
 };
 
 } // namespace pet
