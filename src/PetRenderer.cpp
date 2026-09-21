@@ -38,29 +38,44 @@ constexpr qreal kCanvasW = 270.0;
 constexpr qreal kCanvasH = 168.0;
 
 // ---------------------------------------------------------------------------
-// Desk edge
+// The desk
 //
-// Every other straight edge in the scene -- the keyboard's rows, the pad's
-// sides -- runs at roughly the same shallow angle.  They are all parallel lines
-// on one plane, so if they disagree the objects look like they are sliding off
-// the desk rather than lying on it.
+// One plane, one transform.  The keyboard and the pad are rectangles placed in
+// this space, which is what makes them line up: two objects sharing a plane
+// cannot disagree about depth, whereas two hand-tuned quads always eventually
+// will.
 // ---------------------------------------------------------------------------
 
+constexpr qreal kDeskW = 210.0;
+constexpr qreal kDeskH = 48.0;
+
+QTransform deskTransform()
+{
+    static const QTransform transform = [] {
+        const QPolygonF src{QPointF(0.0, 0.0), QPointF(kDeskW, 0.0),
+                            QPointF(kDeskW, kDeskH), QPointF(0.0, kDeskH)};
+        const QPolygonF dst{QPointF(30.0, 88.0), QPointF(248.0, 72.0),
+                            QPointF(260.0, 116.0), QPointF(14.0, 132.0)};
+        QTransform t;
+        QTransform::quadToQuad(src, dst, t);
+        return t;
+    }();
+    return transform;
+}
+
+// The desk's back edge, extended past the plane so it crosses the whole frame.
 constexpr qreal kEdgeLx = -10.0;
-constexpr qreal kEdgeLy = 106.0;
+constexpr qreal kEdgeLy = 90.9;
 constexpr qreal kEdgeRx = 280.0;
-constexpr qreal kEdgeRy = 68.0;
+constexpr qreal kEdgeRy = 69.6;
 
 // ---------------------------------------------------------------------------
 // Keyboard
 //
-// Board space is the flat, top-down layout the key table describes: the origin
-// is the corner by the Esc key as the *typist* sees it.
-//
-// The destination quad is passed in the order  near-right, near-left, far-left,
-// far-right, which is a 180 degree turn from how a keyboard is normally drawn.
-// That turn is the whole point: the cat is the typist, we are sitting opposite
-// it, so we see the board the way the cat sees it -- backwards.
+// Board space is the flat layout the key table describes, with the origin at
+// the corner by the Esc key *as the typist sees it*.  The typist is the cat, so
+// the board is turned through 180 degrees on its way onto the desk: we sit
+// opposite the cat and therefore see its keyboard backwards.
 // ---------------------------------------------------------------------------
 
 constexpr qreal kKeyPitch = 8.1;
@@ -70,17 +85,25 @@ constexpr qreal kKeyDepth = 1.15;
 constexpr qreal kBoardW = kBoardUnits * kKeyPitch - kKeyGap;
 constexpr qreal kBoardH = kRowCount * kKeyPitch - kKeyGap;
 
+// Where the keyboard sits on the desk.
+constexpr qreal kKbX = 72.0;
+constexpr qreal kKbY = 4.0;
+constexpr qreal kKbW = 134.0;
+constexpr qreal kKbH = 39.0;
+
 QTransform boardTransform()
 {
     static const QTransform transform = [] {
-        const QPolygonF src{QPointF(0.0, 0.0), QPointF(kBoardW, 0.0),
-                            QPointF(kBoardW, kBoardH), QPointF(0.0, kBoardH)};
-        //  near-right        near-left          far-left           far-right
-        const QPolygonF dst{QPointF(258.0, 138.0), QPointF(104.0, 158.0),
-                            QPointF(112.0, 110.0), QPointF(248.0, 92.0)};
-        QTransform t;
-        QTransform::quadToQuad(src, dst, t);
-        return t;
+        QTransform place;
+        // A 180 degree turn about the board's centre: board (0,0), the typist's
+        // Esc corner, arrives at the desk's near-right.
+        place.translate(kKbX + kKbW, kKbY + kKbH);
+        place.rotate(180.0);
+        place.scale(kKbW / kBoardW, kKbH / kBoardH);
+        // Qt composes row-vectors: `a * b` applies a first.  The board has to
+        // reach desk space before the desk reaches the canvas, so the desk
+        // transform goes on the right.
+        return place * deskTransform();
     }();
     return transform;
 }
@@ -89,8 +112,15 @@ QTransform boardTransform()
 // Mouse pad
 // ---------------------------------------------------------------------------
 
+// Pad space, and where it sits on the desk.  Its depth band matches the
+// keyboard's, so the two read as sitting side by side on the same table.
 constexpr qreal kPadW = 90.0;
 constexpr qreal kPadH = 42.0;
+
+constexpr qreal kPadX = 3.0;
+constexpr qreal kPadY = 6.0;
+constexpr qreal kPadDw = 62.0;
+constexpr qreal kPadDh = 37.0;
 
 constexpr qreal kMouseW = 22.0;
 constexpr qreal kMouseH = 26.0;
@@ -100,13 +130,13 @@ constexpr qreal kPadMargin = 2.5;
 QTransform padTransform()
 {
     static const QTransform transform = [] {
-        const QPolygonF src{QPointF(0.0, 0.0), QPointF(kPadW, 0.0),
-                            QPointF(kPadW, kPadH), QPointF(0.0, kPadH)};
-        const QPolygonF dst{QPointF(100.0, 114.0), QPointF(22.0, 124.0),
-                            QPointF(10.0, 164.0), QPointF(108.0, 151.0)};
-        QTransform t;
-        QTransform::quadToQuad(src, dst, t);
-        return t;
+        QTransform place;
+        place.translate(kPadX, kPadY);
+        place.scale(kPadDw / kPadW, kPadDh / kPadH);
+        // Qt composes row-vectors: `a * b` applies a first.  The board has to
+        // reach desk space before the desk reaches the canvas, so the desk
+        // transform goes on the right.
+        return place * deskTransform();
     }();
     return transform;
 }
@@ -115,17 +145,17 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
-constexpr qreal kCatCx = 128.0;  // centre of the *face*
-constexpr qreal kCatCy = 64.0;
+constexpr qreal kCatCx = 124.0;  // centre of the *face*
+constexpr qreal kCatCy = 56.0;
 
-constexpr qreal kEyeR = 3.5;
+constexpr qreal kEyeR = 3.7;
 
-// Where the limbs leave the body.  These sit just *above* the desk edge on
-// purpose: the clipped body paints over the top few units of each limb, so the
-// limb looks like it comes up from behind the desk edge and continues out of
-// the cat, rather than hanging off the underside of a blob.
-const QPointF kShoulderKey(150.0, 82.0);
-const QPointF kShoulderMouse(92.0, 90.0);
+// Where the limbs leave the body.  These sit just inside the body's lower
+// contour, above the desk edge, so the clipped body paints over the top of each
+// limb -- the arm then reads as growing out of the cat rather than as a tube
+// hanging underneath a blob.
+const QPointF kShoulderKey(154.0, 70.0);
+const QPointF kShoulderMouse(86.0, 76.0);
 
 // One closed outline.  The ears are cut into the top edge rather than stuck on
 // as separate triangles -- that is what makes it read as the character instead
@@ -133,20 +163,19 @@ const QPointF kShoulderMouse(92.0, 90.0);
 QPainterPath catBodyPath()
 {
     QPainterPath p;
-    p.moveTo(68.0, 110.0);
+    p.moveTo(46.0, 112.0);
 
-    p.cubicTo(64.0, 64.0, 88.0, 40.0, 110.0, 34.0);
-    p.lineTo(121.0, 18.0);   // near ear
-    p.lineTo(131.0, 33.0);
-    p.cubicTo(138.0, 35.0, 145.0, 34.0, 150.0, 28.0);
-    p.lineTo(163.0, 12.0);   // far ear
-    p.lineTo(176.0, 30.0);
-    p.cubicTo(196.0, 36.0, 214.0, 60.0, 210.0, 110.0);
-    // The bottom must stay entirely *below* the desk edge, otherwise the
-    // outline curves back up into view and the cat looks like it is hovering
-    // above its own reflection.  The clip does the cutting; this just has to
-    // get out of its way.
-    p.cubicTo(206.0, 140.0, 72.0, 140.0, 68.0, 110.0);
+    p.cubicTo(42.0, 62.0, 72.0, 34.0, 100.0, 28.0);
+    p.lineTo(113.0, 10.0);   // near ear
+    p.lineTo(125.0, 27.0);
+    p.cubicTo(133.0, 30.0, 141.0, 29.0, 147.0, 22.0);
+    p.lineTo(162.0, 4.0);    // far ear
+    p.lineTo(176.0, 24.0);
+    p.cubicTo(200.0, 31.0, 222.0, 58.0, 216.0, 112.0);
+    // The bottom must stay entirely below the desk edge, otherwise the outline
+    // curves back up into view and the cat looks like it is hovering.  The clip
+    // does the cutting; this just has to get out of its way.
+    p.cubicTo(212.0, 142.0, 50.0, 142.0, 46.0, 112.0);
     p.closeSubpath();
     return p;
 }
@@ -462,7 +491,7 @@ void drawLimb(QPainter &p, const QPointF &from, const QPointF &to,
     const QPointF n(-d.y() / len, d.x() / len);
     QPainterPath centre;
     centre.moveTo(from);
-    centre.quadTo(from + d * 0.5 + n * (len * 0.10), to);
+    centre.quadTo(from + d * 0.5 + n * (len * 0.16), to);
 
     // Walk the centreline, offsetting by a linearly interpolated half-width.
     QVector<QPointF> edge;
@@ -662,8 +691,8 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     const QPointF mousePawAt = padTransform().map(frame.mousePos);
 
     // --- 4. limbs, then the cat over their shoulders -----------------------
-    drawLimb(painter, kShoulderKey, keyPawAt + QPointF(0.0, -3.0), 13.0, 8.5, pal);
-    drawLimb(painter, kShoulderMouse, mousePawAt + QPointF(0.0, -3.0), 13.0, 8.5, pal);
+    drawLimb(painter, kShoulderKey, keyPawAt + QPointF(0.0, -3.0), 26.0, 9.0, pal);
+    drawLimb(painter, kShoulderMouse, mousePawAt + QPointF(0.0, -3.0), 26.0, 9.0, pal);
 
     {
         // Clipped to above the desk edge: without this the body shows through
