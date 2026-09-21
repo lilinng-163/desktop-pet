@@ -21,8 +21,8 @@ namespace {
 // Canvas geometry
 // ---------------------------------------------------------------------------
 
-constexpr qreal kCanvasW = 220.0;
-constexpr qreal kCanvasH = 134.0;
+constexpr qreal kCanvasW = 230.0;
+constexpr qreal kCanvasH = 170.0;
 
 // The desk surface is its own coordinate space, measured in "desk units".  The
 // keyboard, the mouse pad, the mouse and the paws are all drawn flat in this
@@ -31,16 +31,20 @@ constexpr qreal kCanvasH = 134.0;
 constexpr qreal kDeskW = 210.0;
 constexpr qreal kDeskH = 48.0;
 
-// Where the desk sits on the canvas: a trapezoid, narrower at the back.  The
-// narrowing is not cosmetic -- a projective map onto a trapezoid also compresses
-// the rows towards the far edge, and that compression is what actually reads as
-// "seen at an angle" rather than "squashed".
-constexpr qreal kDeskBackY  = 78.0;
-constexpr qreal kDeskFrontY = 126.0;
-constexpr qreal kDeskBackL  = 30.0;
-constexpr qreal kDeskBackR  = 186.0;
-constexpr qreal kDeskFrontL = 4.0;
-constexpr qreal kDeskFrontR = 212.0;
+// Where the desk sits on the canvas.  The camera is up and to the cat's left,
+// so the desk is a trapezoid that converges to the *right*: the near (left)
+// edge is tall, the far (right) edge is shorter and rides higher up the frame.
+// The convergence is not cosmetic -- a projective map onto a trapezoid also
+// compresses the rows towards the far edge, and that compression is what reads
+// as "seen from an angle" rather than "squashed".
+constexpr qreal kDeskNearLx = 6.0;   // nearest corner: desk front-left
+constexpr qreal kDeskNearLy = 104.0;
+constexpr qreal kDeskNearRx = 226.0; // desk front-right
+constexpr qreal kDeskNearRy = 78.0;
+constexpr qreal kDeskFarRx  = 208.0; // farthest corner: desk back-right
+constexpr qreal kDeskFarRy  = 34.0;
+constexpr qreal kDeskFarLx  = 28.0;  // desk back-left
+constexpr qreal kDeskFarLy  = 44.0;
 
 // Keyboard, in desk units.
 constexpr qreal kPitch    = 8.1;
@@ -61,14 +65,19 @@ constexpr qreal kMouseDepth = 4.0;
 // Gap between the mouse and the pad's edge.
 constexpr qreal kPadMargin = 2.0;
 
-// The cat is drawn in canvas space, front-on.  It stands *behind* the desk, so
-// it is not part of the projected plane.  Keeping the cat facing the viewer
-// while the desk is angled is how these overlays are always drawn -- angling
-// the cat too just makes its face unreadable.
-constexpr qreal kHeadX = 78.0;
-constexpr qreal kHeadY = 40.0;
+// The cat is drawn in canvas space and sits *in front of* the desk -- nearest
+// the camera -- so it is painted after the surface and occludes it, rather than
+// being cut off by it.  It is not part of the projected plane; putting a Q-version
+// face through a perspective transform just makes the features unreadable.
+constexpr qreal kHeadX = 86.0;
+constexpr qreal kHeadY = 124.0;
 constexpr qreal kHeadRx = 26.0;
 constexpr qreal kHeadRy = 24.0;
+
+// How far down the head the facial features sit.  The camera looks down at the
+// cat, so the muzzle and eyes drop towards the chin and more of the forehead is
+// visible -- that shift is the whole "seen from above" cue.
+constexpr qreal kFaceDrop = 6.5;
 
 QPointF keyboardOrigin() { return QPointF(kKbX, kKbY); }
 
@@ -80,10 +89,10 @@ QTransform deskTransform()
     static const QTransform transform = [] {
         const QPolygonF src{QPointF(0.0, 0.0), QPointF(kDeskW, 0.0),
                             QPointF(kDeskW, kDeskH), QPointF(0.0, kDeskH)};
-        const QPolygonF dst{QPointF(kDeskBackL, kDeskBackY),
-                            QPointF(kDeskBackR, kDeskBackY),
-                            QPointF(kDeskFrontR, kDeskFrontY),
-                            QPointF(kDeskFrontL, kDeskFrontY)};
+        const QPolygonF dst{QPointF(kDeskFarLx, kDeskFarLy),
+                            QPointF(kDeskFarRx, kDeskFarRy),
+                            QPointF(kDeskNearRx, kDeskNearRy),
+                            QPointF(kDeskNearLx, kDeskNearLy)};
         QTransform t;
         QTransform::quadToQuad(src, dst, t);
         return t;
@@ -125,6 +134,8 @@ struct Palette {
     QColor legendPressed;
     QColor pad;
     QColor padStitch;
+    QColor desk;
+    QColor deskEdge;
 
     explicit Palette(const QColor &base)
         : body(base)
@@ -145,6 +156,8 @@ struct Palette {
         , legendPressed(shade(base, -115))
         , pad(QColor(0x2C, 0x2E, 0x39))
         , padStitch(QColor(0x44, 0x47, 0x55))
+        , desk(QColor(0x1A, 0x1B, 0x22))
+        , deskEdge(QColor(0x0E, 0x0F, 0x13))
     {
     }
 };
@@ -206,6 +219,19 @@ const QHash<quint32, QPointF> &keyCentreMap()
         return m;
     }();
     return map;
+}
+
+// ---------------------------------------------------------------------------
+// Desk surface
+// ---------------------------------------------------------------------------
+
+void drawDeskSurface(QPainter &p, const Palette &pal)
+{
+    // Without this the keyboard and the pad look like two stickers floating in
+    // mid-air; the slab is what turns the projection into a place.
+    QPainterPath face;
+    face.addRoundedRect(QRectF(0.0, 0.0, kDeskW, kDeskH), 5.0, 5.0);
+    drawExtruded(p, face, 3.4, pal.desk, pal.deskEdge, pal.deskEdge, 1.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -377,8 +403,8 @@ void drawTail(QPainter &p, const PetFrame &f, const Palette &pal)
     const qreal sway = std::sin(f.time * 1.6) * 3.5;
 
     QPainterPath tail;
-    tail.moveTo(56.0, 94.0);
-    tail.cubicTo(34.0 + sway, 96.0, 14.0 + sway, 78.0, 22.0 + sway, 56.0);
+    tail.moveTo(48.0, 164.0);
+    tail.cubicTo(22.0 + sway, 168.0, 2.0 + sway, 142.0, 12.0 + sway, 120.0);
 
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(pal.outline, 8.5, Qt::SolidLine, Qt::RoundCap));
@@ -434,7 +460,7 @@ void drawMouth(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
                qreal dx)
 {
     const qreal cx = head.x() + dx;
-    const qreal my = head.y() + 16.0;
+    const qreal my = head.y() + 16.0 + kFaceDrop;
 
     switch (f.mood) {
     case Mood::Happy: {
@@ -492,9 +518,10 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     const qreal farScale = 1.0 - turn * 0.30;
     const qreal nearScale = 1.0 + turn * 0.06;
 
-    // Body first: a shoulder blob that the desk will cover from the chest down.
+    // Body first: a shoulder blob, cropped by the bottom of the frame because
+    // the cat is the closest thing to the camera.
     QPainterPath bodyPath;
-    bodyPath.addEllipse(QPointF(kHeadX, 80.0 + bob), 34.0, 30.0);
+    bodyPath.addEllipse(QPointF(kHeadX, 160.0 + bob), 36.0, 32.0);
     p.setPen(QPen(pal.outline, 2.5));
     p.setBrush(pal.bodyDark);
     p.drawPath(bodyPath);
@@ -502,16 +529,18 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     // Ears.  The far one is pulled in towards the crown.
     const qreal droop = (f.mood == Mood::Happy) ? -2.5 : 0.0;
     const qreal tilt = std::sin(f.time * 1.3) * 1.2;
-    drawEar(p, pal, QPointF(kHeadX - 25.0 + turn * 2.5, head.y() - 9.0),
-            QPointF(kHeadX - 15.0 + tilt + turn * 4.0, head.y() - 32.0 + droop),
-            QPointF(kHeadX - 1.0 + turn * 2.5, head.y() - 14.0));
-    drawEar(p, pal, QPointF(kHeadX + 25.0 + turn * 3.0, head.y() - 9.0),
-            QPointF(kHeadX + 15.0 + tilt + turn * 5.0, head.y() - 34.0 + droop),
-            QPointF(kHeadX + 1.0 + turn * 3.0, head.y() - 14.0));
+    // Ears are short: looking down at a cat foreshortens them and spreads them
+    // towards the sides of the head.
+    drawEar(p, pal, QPointF(kHeadX - 29.0 + turn * 2.5, head.y() - 7.0),
+            QPointF(kHeadX - 18.0 + tilt + turn * 4.0, head.y() - 33.0 + droop),
+            QPointF(kHeadX - 1.0 + turn * 2.5, head.y() - 15.0));
+    drawEar(p, pal, QPointF(kHeadX + 29.0 + turn * 3.0, head.y() - 7.0),
+            QPointF(kHeadX + 18.0 + tilt + turn * 5.0, head.y() - 35.0 + droop),
+            QPointF(kHeadX + 1.0 + turn * 3.0, head.y() - 15.0));
 
     // Head.  The highlight slides with the turn so the sphere reads as lit from
     // the side the cat is facing.
-    QRadialGradient grad(QPointF(head.x() - 8.0 + slide, head.y() - 10.0), 48.0);
+    QRadialGradient grad(QPointF(head.x() - 8.0 + slide, head.y() - 14.0), 52.0);
     grad.setColorAt(0.00, shade(pal.body, 32));
     grad.setColorAt(0.62, pal.body);
     grad.setColorAt(1.00, pal.bodyDark);
@@ -523,18 +552,19 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     // Muzzle, sliding towards the near side.
     p.setPen(Qt::NoPen);
     p.setBrush(pal.muzzle);
-    p.drawEllipse(QPointF(head.x() + slide * 0.80, head.y() + 9.5), 16.0, 11.5);
+    p.drawEllipse(QPointF(head.x() + slide * 0.80, head.y() + 9.5 + kFaceDrop), 16.5, 12.0);
 
     // Blush: the far cheek is barely visible once the head turns.
     QColor blush = pal.blush;
     blush.setAlpha(f.mood == Mood::Happy ? 130 : 78);
     p.setBrush(blush);
-    p.drawEllipse(QPointF(head.x() - 23.0 + slide * 1.25, head.y() + 8.5),
+    p.drawEllipse(QPointF(head.x() - 23.0 + slide * 1.25, head.y() + 8.5 + kFaceDrop),
                   6.8 * farScale, 4.4);
-    p.drawEllipse(QPointF(head.x() + 23.0 + slide * 1.05, head.y() + 8.5), 6.8, 4.4);
+    p.drawEllipse(QPointF(head.x() + 23.0 + slide * 1.05, head.y() + 8.5 + kFaceDrop),
+                  6.8, 4.4);
 
     // Eyes: the far one slides further (converging) and shrinks.
-    const qreal eyeY = head.y() - 3.0;
+    const qreal eyeY = head.y() - 3.0 + kFaceDrop;
     const qreal eyeLx = head.x() - 12.5 + slide * 1.55;
     const qreal eyeRx = head.x() + 12.5 + slide * 0.55;
 
@@ -556,9 +586,9 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     // Nose, following the muzzle.
     const qreal nx = head.x() + slide * 0.92;
     QPainterPath nose;
-    nose.moveTo(nx - 3.1, head.y() + 5.5);
-    nose.lineTo(nx + 3.1, head.y() + 5.5);
-    nose.quadTo(nx, head.y() + 9.5, nx - 3.1, head.y() + 5.5);
+    nose.moveTo(nx - 3.1, head.y() + 5.5 + kFaceDrop);
+    nose.lineTo(nx + 3.1, head.y() + 5.5 + kFaceDrop);
+    nose.quadTo(nx, head.y() + 9.5 + kFaceDrop, nx - 3.1, head.y() + 5.5 + kFaceDrop);
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(0xE0, 0x6C, 0x7A));
     p.drawPath(nose);
@@ -570,7 +600,7 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     whisker.setAlpha(140);
     p.setPen(QPen(whisker, 1.3, Qt::SolidLine, Qt::RoundCap));
     for (int i = 0; i < 2; ++i) {
-        const qreal y0 = head.y() + 6.0 + i * 5.0;
+        const qreal y0 = head.y() + 6.0 + kFaceDrop + i * 5.0;
         const qreal y1 = y0 + (i == 0 ? -3.0 : 3.0);
         const qreal farX = head.x() - 25.0 + slide * 1.1;
         const qreal nearX = head.x() + 25.0 + slide * 0.9;
@@ -718,26 +748,32 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
 
     const Palette pal(frame.body);
 
-    // Contact shadow, so the desk reads as sitting on the desktop rather than
-    // floating in it.
+    // Contact shadow under the desk, so it reads as sitting on the desktop
+    // rather than floating in it.
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 36));
-    painter.drawRoundedRect(QRectF(2.0, 80.0, kCanvasW - 8.0, 48.0), 10.0, 10.0);
+    painter.setBrush(QColor(0, 0, 0, 34));
+    painter.drawRoundedRect(QRectF(6.0, 40.0, kCanvasW - 18.0, 62.0), 12.0, 12.0);
 
-    // The cat stands behind the desk, so it is drawn first and the projected
-    // desk surface paints over its chest.
-    drawCat(painter, frame, pal);
-    drawTail(painter, frame, pal);
-
+    // Back to front.  The desk surface is the furthest thing; the cat sits in
+    // front of it and is therefore painted *over* it, which is what makes the
+    // cat read as being nearer than the keyboard rather than behind it.
     painter.save();
     painter.setWorldTransform(deskTransform(), true);
-
+    drawDeskSurface(painter, pal);
     drawMousePad(painter, pal);
     drawKeyboard(painter, frame, pal);
     drawMouse(painter, frame, pal, frame.mousePos);
+    painter.restore();
+
+    drawTail(painter, frame, pal);
+    drawCat(painter, frame, pal);
+
+    // The paws go back onto the projected surface, but on top of the cat: they
+    // rest on keys and on the mouse, both of which are behind the cat.
+    painter.save();
+    painter.setWorldTransform(deskTransform(), true);
     drawPaw(painter, frame.leftPaw, frame.leftPawPress, pal);
     drawPaw(painter, frame.mousePos + QPointF(0.0, 2.5), frame.rightPawPress, pal, 1.45);
-
     painter.restore();
 
     if (frame.bubbleOpacity > 0.01 && !frame.bubble.isEmpty())
@@ -767,12 +803,12 @@ QIcon PetRenderer::makeIcon(int size)
         render(p, canvas.size(), frame);
     }
 
-    // render() letterboxes a 220 x 134 canvas into a square, so the head's
-    // canvas coordinates have to be mapped through the same transform.
+    // render() letterboxes the canvas into a square, so the head's canvas
+    // coordinates have to be mapped through the same transform.
     const qreal scale = big / kCanvasW;
     const qreal offsetY = (big - kCanvasH * scale) / 2.0;
-    const QRectF headRect(42.0 * scale, offsetY + 6.0 * scale,
-                          70.0 * scale, 70.0 * scale);
+    const QRectF headRect(52.0 * scale, offsetY + 86.0 * scale,
+                          68.0 * scale, 68.0 * scale);
 
     const QPixmap cropped = canvas.copy(headRect.toRect());
     return QIcon(cropped.scaled(size, size, Qt::KeepAspectRatio,
