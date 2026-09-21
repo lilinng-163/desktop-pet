@@ -176,6 +176,11 @@ LRESULT CALLBACK InputHook::keyboardProc(int code, WPARAM wParam, LPARAM lParam)
         return CallNextHookEx(nullptr, code, wParam, lParam);
 
     const bool down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+
+    // The on-screen keyboard wants every real keystroke, whether or not a rule
+    // matches it.
+    emit self->keyActivity(kb->vkCode, down);
+
     const HookOutcome outcome =
         self->m_engine->onKey(kb->vkCode, snapshotModifiers(), down);
 
@@ -207,18 +212,21 @@ LRESULT CALLBACK InputHook::mouseProc(int code, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONUP:
         outcome = self->m_engine->onMouseButton(MBtnLeft, snapshotModifiers(),
                                                 wParam == WM_LBUTTONDOWN);
+        emit self->mouseButtonActivity(MBtnLeft, wParam == WM_LBUTTONDOWN);
         break;
 
     case WM_RBUTTONDOWN:
     case WM_RBUTTONUP:
         outcome = self->m_engine->onMouseButton(MBtnRight, snapshotModifiers(),
                                                 wParam == WM_RBUTTONDOWN);
+        emit self->mouseButtonActivity(MBtnRight, wParam == WM_RBUTTONDOWN);
         break;
 
     case WM_MBUTTONDOWN:
     case WM_MBUTTONUP:
         outcome = self->m_engine->onMouseButton(MBtnMiddle, snapshotModifiers(),
                                                 wParam == WM_MBUTTONDOWN);
+        emit self->mouseButtonActivity(MBtnMiddle, wParam == WM_MBUTTONDOWN);
         break;
 
     case WM_XBUTTONDOWN:
@@ -228,6 +236,7 @@ LRESULT CALLBACK InputHook::mouseProc(int code, WPARAM wParam, LPARAM lParam)
         const int btn = (which == XBUTTON1) ? MBtnX1 : MBtnX2;
         outcome = self->m_engine->onMouseButton(btn, snapshotModifiers(),
                                                 wParam == WM_XBUTTONDOWN);
+        emit self->mouseButtonActivity(btn, wParam == WM_XBUTTONDOWN);
         break;
     }
 

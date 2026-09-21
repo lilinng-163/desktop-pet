@@ -1,8 +1,12 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// The pet itself: a frameless, always-on-top, per-pixel-transparent window
-// that wanders around the desktop and reacts to the remapping engine.
+// The desk scene window: a frameless, always-on-top, per-pixel-transparent
+// window showing the cat, the keyboard and the mouse.
+//
+// It listens to the global hook and turns what the user is doing into paw
+// positions.  The remapping engine rides along on the same hook, but it is a
+// separate feature and is off by default.
 // ---------------------------------------------------------------------------
 
 #include "MappingEngine.h"
@@ -10,6 +14,7 @@
 
 #include <QElapsedTimer>
 #include <QPoint>
+#include <QSet>
 #include <QWidget>
 
 class QMenu;
@@ -37,6 +42,10 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    // --- input driven ------------------------------------------------------
+    void onKeyActivity(quint32 vk, bool down);
+    void onMouseButtonActivity(int btn, bool down);
+
     // --- animation --------------------------------------------------------
     void tick();
     void scheduleBlink();
@@ -44,11 +53,7 @@ private:
     void say(const QString &text, int holdMs = 1200);
     void updateGaze();
     void updateFrameInterval();
-
-    // --- desktop behaviour ------------------------------------------------
-    void startWander();
-    void stopWander();
-    void wanderStep();
+    void updatePaws(qreal dtSeconds);
 
     // --- configuration ----------------------------------------------------
     void buildMenu();
@@ -65,7 +70,6 @@ private:
     void showAbout();
     void quitApp();
 
-    // --- engine wiring ----------------------------------------------------
     void onRuleFired(const QString &name, const QString &action);
     void onHookStatus(bool installed, const QString &detail);
     void syncMenuState();
@@ -73,47 +77,59 @@ private:
     MappingEngine m_engine;
     InputHook    *m_hook = nullptr;
 
-    QTimer *m_frameTimer  = nullptr;
-    QTimer *m_blinkTimer  = nullptr;
-    QTimer *m_moodTimer   = nullptr;
-    QTimer *m_wanderTimer = nullptr;
+    QTimer *m_frameTimer = nullptr;
+    QTimer *m_blinkTimer = nullptr;
+    QTimer *m_moodTimer  = nullptr;
 
     QSystemTrayIcon *m_tray = nullptr;
     QMenu           *m_menu = nullptr;
 
-    // Checkable actions, kept so the tray menu and the right-click menu (which
-    // are the same QMenu) plus the config file stay in agreement.
-    QAction *m_actMappings   = nullptr;
-    QAction *m_actClickThru  = nullptr;
-    QAction *m_actOnTop      = nullptr;
-    QAction *m_actVisible    = nullptr;
+    QAction *m_actMappings  = nullptr;
+    QAction *m_actClickThru = nullptr;
+    QAction *m_actOnTop     = nullptr;
+    QAction *m_actVisible   = nullptr;
 
     QElapsedTimer m_clock;
+    qint64        m_lastTick = 0;
     PetFrame      m_frame;
 
-    // --- transient state ---------------------------------------------------
-    Mood   m_mood       = Mood::Idle;
-    qint64 m_moodUntil  = 0;      // ms on m_clock
-    bool   m_blinking   = false;
-    qint64 m_blinkStart = 0;
-    qint64 m_lastInteraction = 0;
+    // --- live input state ---------------------------------------------------
+    QSet<quint32> m_pressedKeys;
+    // Insertion-ordered, so the paw reaches for the most recent key still held
+    // rather than an arbitrary one from the set.
+    QList<quint32> m_pressOrder;
 
-    bool   m_dragging   = false;
+    // --- transient state ---------------------------------------------------
+    Mood   m_mood      = Mood::Idle;
+    qint64 m_moodUntil = 0;
+    bool   m_blinking  = false;
+    qint64 m_blinkStart = 0;
+    qint64 m_lastActivity = 0;
+
+    bool   m_dragging  = false;
     QPoint m_dragOffset;
-    bool   m_dragMoved  = false;
+    bool   m_dragMoved = false;
+
+    // Paw animation.  Targets come from the input, positions are eased towards
+    // them so the paws glide instead of teleporting.
+    QPointF m_leftPawPos;
+    QPointF m_leftPawTarget;
+    qreal   m_leftPawPress = 0.0;
+
+    QPointF m_rightPawOffset;
+    qreal   m_rightPawPress = 0.0;
+    QPoint  m_lastCursorPos;
+    bool    m_haveCursorPos = false;
 
     QString m_bubble;
     qint64  m_bubbleUntil = 0;
-    qint64  m_bubbleHold  = 1200; // total display time, used to compute the fade
-
-    bool m_wandering     = false;
-    int  m_wanderTargetX = 0;
+    qint64  m_bubbleHold  = 1200;
 
     // --- persisted settings ------------------------------------------------
     int  m_scalePercent = 100;
     bool m_clickThrough = false;
     bool m_alwaysOnTop  = true;
-    bool m_mappingsOn   = true;
+    bool m_mappingsOn   = false; // the remapper is opt-in
     bool m_firstRun     = true;
 };
 

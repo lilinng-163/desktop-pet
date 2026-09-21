@@ -35,23 +35,32 @@ namespace pet {
 
 namespace {
 
-// The pet is authored in a 120 x 145 canvas; this factor turns "100%" into a
-// comfortably desktop-sized creature rather than a 120 px stamp.
-constexpr qreal kBaseScale = 1.6;
+// The scene is authored in a 180 x 118 canvas; this factor turns "100%" into
+// something readable on a desktop rather than a postage stamp.
+constexpr qreal kBaseScale = 2.2;
 
-constexpr int kFrameIntervalBusy = 16; // ms, ~60 fps while moving or excited
-constexpr int kFrameIntervalIdle = 33; // ms, ~30 fps the rest of the time
+constexpr int kFrameIntervalBusy = 16;  // ms, ~60 fps while typing or moving
+constexpr int kFrameIntervalIdle = 33;  // ms, ~30 fps the rest of the time
 
 constexpr qint64 kBlinkDurationMs = 150;
-constexpr qint64 kSleepAfterMs = 60000;
 
-const char *kConfigFileName = "config.json";
+// Config schema.  Version 1 was the walking desktop-pet build whose window had
+// a completely different shape, so its saved position has to be discarded.
+constexpr int kConfigVersion = 2;
+
+// How quickly each paw chases its target, per second.  Higher is snappier.
+constexpr qreal kLeftPawEase  = 22.0;
+constexpr qreal kRightPawEase = 14.0;
+
+// The right paw only travels a little: a hand moves a mouse, it does not walk
+// it across the desk.
+constexpr qreal kMouseTravel = 7.0;
 
 QString configFilePath()
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir().mkpath(dir);
-    return dir + QLatin1Char('/') + QLatin1String(kConfigFileName);
+    return dir + QStringLiteral("/config.json");
 }
 
 QStringList idleChatter()
@@ -62,6 +71,12 @@ QStringList idleChatter()
         QStringLiteral("眼睛也要休息哦"),
         QStringLiteral("我一直都在这里"),
     };
+}
+
+// Frame-rate independent easing factor for an exponential approach.
+qreal easeFactor(qreal rate, qreal dt)
+{
+    return 1.0 - std::exp(-rate * dt);
 }
 
 } // namespace
@@ -78,12 +93,15 @@ PetWindow::PetWindow(QWidget *parent)
                    | Qt::WindowDoesNotAcceptFocus);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
-    // A desktop pet must never steal focus from whatever the user is typing in.
+    // The overlay must never steal focus from whatever the user is typing in.
     setFocusPolicy(Qt::NoFocus);
 
     loadConfig();
 
     m_clock.start();
+
+    m_leftPawPos = PetRenderer::leftPawRestPosition();
+    m_leftPawTarget = m_leftPawPos;
 
     buildMenu();
     buildTray();
@@ -91,6 +109,9 @@ PetWindow::PetWindow(QWidget *parent)
     m_hook = new InputHook(&m_engine, this);
     connect(m_hook, &InputHook::ruleFired, this, &PetWindow::onRuleFired);
     connect(m_hook, &InputHook::hookStatus, this, &PetWindow::onHookStatus);
+    connect(m_hook, &InputHook::keyActivity, this, &PetWindow::onKeyActivity);
+    connect(m_hook, &InputHook::mouseButtonActivity,
+            this, &PetWindow::onMouseButtonActivity);
     m_hook->start();
 
     m_frameTimer = new QTimer(this);
@@ -109,53 +130,40 @@ PetWindow::PetWindow(QWidget *parent)
     m_moodTimer = new QTimer(this);
     m_moodTimer->setSingleShot(true);
     connect(m_moodTimer, &QTimer::timeout, this, [this] {
-        setMood(m_wandering ? Mood::Walk : Mood::Idle);
-        if (!m_wandering && QRandomGenerator::global()->bounded(100) < 25)
+        setMood(Mood::Idle);
+        if (QRandomGenerator::global()->bounded(100) < 25)
             say(idleChatter().at(QRandomGenerator::global()->bounded(4)), 2200);
     });
 
-    m_wanderTimer = new QTimer(this);
-    connect(m_wanderTimer, &QTimer::timeout, this, &PetWindow::startWander);
-
     applyScale();
 
-    // First run: stand near the bottom-right of the primary screen.
+    // First run: sit along the bottom of the primary screen, roughly centred,
+    // which is where a stream overlay belongs.
     if (m_firstRun) {
         if (QScreen *screen = QGuiApplication::primaryScreen()) {
             const QRect avail = screen->availableGeometry();
             const QRect full  = screen->geometry();
 
-            // Sitting slightly below the *available* area lines the pet's feet
-            // up with the top of the taskbar.  With an auto-hidden taskbar the
-            // available area is the whole screen, so clamp to the physical
-            // screen -- otherwise the feet hang off the bottom.
-            const int x = qMax(full.left(), avail.right() - width() - 30);
-            const int y = qMin(avail.bottom() - height() + 12, full.bottom() - height() + 1);
+            const int x = avail.left() + (avail.width() - width()) / 2;
+            const int y = qMin(avail.bottom() - height() + 10, full.bottom() - height() + 1);
             move(x, y);
         }
     }
 
-    qInfo("PetWindow: geometry %d,%d %dx%d (available=%dx%d full=%dx%d)",
-          x(), y(), width(), height(),
-          QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->availableGeometry().width() : -1,
-          QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->availableGeometry().height() : -1,
-          QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().width() : -1,
-          QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : -1);
-
-    // Turning mapping off must take effect immediately, even if the engine
-    // holds a key that was swallowed a moment ago.
     m_engine.setEnabled(m_mappingsOn);
     syncMenuState();
 
+    qInfo("PetWindow: scene %dx%d at %d,%d (%d rules, mapping %s)",
+          width(), height(), x(), y(), int(m_engine.rules().size()),
+          m_mappingsOn ? "on" : "off");
+
     m_frameTimer->start();
-    m_wanderTimer->start(QRandomGenerator::global()->bounded(12000, 30000));
-    m_lastInteraction = m_clock.elapsed();
+    m_lastActivity = m_clock.elapsed();
+    m_lastTick = m_clock.elapsed();
 }
 
 PetWindow::~PetWindow()
 {
-    // Persist before the hook goes away: a normal exit from the tray menu has
-    // already saved, but an exit via the window manager has not.
     saveConfig();
 
     if (m_frameTimer)
@@ -184,7 +192,7 @@ void PetWindow::applyScale()
 {
     const QSize target = preferredSizeFor(m_scalePercent);
 
-    // Keep the pet's feet where they are when it grows or shrinks.
+    // Keep the scene's bottom edge where it is when it grows or shrinks.
     const bool wasVisible = isVisible();
     const QPoint anchor(geometry().center().x(), geometry().bottom());
 
@@ -213,6 +221,7 @@ void PetWindow::loadConfig()
     }
 
     const QJsonObject root = doc.object();
+    const int version = root.value(QStringLiteral("version")).toInt(1);
 
     m_scalePercent = root.value(QStringLiteral("scalePercent")).toInt(100);
     if (m_scalePercent < 50 || m_scalePercent > 200)
@@ -220,7 +229,9 @@ void PetWindow::loadConfig()
 
     m_clickThrough = root.value(QStringLiteral("clickThrough")).toBool(false);
     m_alwaysOnTop  = root.value(QStringLiteral("alwaysOnTop")).toBool(true);
-    m_mappingsOn   = root.value(QStringLiteral("mappingsEnabled")).toBool(true);
+
+    // Default *off*: the visualiser is the point, the remapper is a bonus.
+    m_mappingsOn = root.value(QStringLiteral("mappingsEnabled")).toBool(false);
 
     QList<MappingRule> rules;
     const QJsonArray array = root.value(QStringLiteral("rules")).toArray();
@@ -230,17 +241,22 @@ void PetWindow::loadConfig()
     }
     m_engine.setRules(rules.isEmpty() ? defaultRules() : rules);
 
-    const QJsonValue px = root.value(QStringLiteral("posX"));
-    const QJsonValue py = root.value(QStringLiteral("posY"));
-    if (px.isDouble() && py.isDouble()) {
-        move(px.toInt(), py.toInt());
-        m_firstRun = false;
+    if (version >= kConfigVersion) {
+        const QJsonValue px = root.value(QStringLiteral("posX"));
+        const QJsonValue py = root.value(QStringLiteral("posY"));
+        if (px.isDouble() && py.isDouble()) {
+            move(px.toInt(), py.toInt());
+            m_firstRun = false;
+        }
     }
+    // Older configs keep their rules but lose their position: the window's
+    // shape changed, so the old coordinates would put it somewhere arbitrary.
 }
 
 void PetWindow::saveConfig()
 {
     QJsonObject root;
+    root.insert(QStringLiteral("version"), kConfigVersion);
     root.insert(QStringLiteral("scalePercent"), m_scalePercent);
     root.insert(QStringLiteral("clickThrough"), m_clickThrough);
     root.insert(QStringLiteral("alwaysOnTop"), m_alwaysOnTop);
@@ -261,6 +277,71 @@ void PetWindow::saveConfig()
 }
 
 // ---------------------------------------------------------------------------
+// Input -> paws
+// ---------------------------------------------------------------------------
+
+void PetWindow::onKeyActivity(quint32 vk, bool down)
+{
+    m_lastActivity = m_clock.elapsed();
+
+    if (down) {
+        m_pressedKeys.insert(vk);
+        m_pressOrder.removeAll(vk);
+        m_pressOrder.append(vk);
+
+        // Only keys that are actually on the drawn board can be reached.
+        if (PetRenderer::hasKey(vk))
+            m_leftPawTarget = PetRenderer::keyCentre(vk);
+    } else {
+        m_pressedKeys.remove(vk);
+        m_pressOrder.removeAll(vk);
+        if (m_pressOrder.isEmpty())
+            m_leftPawTarget = PetRenderer::leftPawRestPosition();
+        else
+            m_leftPawTarget = PetRenderer::keyCentre(m_pressOrder.last());
+    }
+}
+
+void PetWindow::onMouseButtonActivity(int btn, bool down)
+{
+    if (btn < 0 || btn >= MBtnCount)
+        return;
+    m_lastActivity = m_clock.elapsed();
+    m_frame.mouseButtons[btn] = down;
+}
+
+void PetWindow::updatePaws(qreal dt)
+{
+    // --- left paw: chase the key, press while anything is held -------------
+    m_leftPawPos += (m_leftPawTarget - m_leftPawPos) * easeFactor(kLeftPawEase, dt);
+
+    const bool holdingKey = !m_pressedKeys.isEmpty();
+    const qreal wantedPress = holdingKey ? 1.0 : 0.0;
+    m_leftPawPress += (wantedPress - m_leftPawPress) * easeFactor(30.0, dt);
+
+    // --- right paw: mirrored from the real cursor's motion -----------------
+    const QPoint cursor = QCursor::pos();
+    if (m_haveCursorPos) {
+        const QPoint d = cursor - m_lastCursorPos;
+        // Scale the cursor's travel right down, then let it spring back to the
+        // mouse's resting spot, so the paw reads as a hand nudging a mouse
+        // rather than the mouse itself sliding across the desk.
+        m_rightPawOffset += QPointF(d.x(), d.y()) * 0.045;
+        m_rightPawOffset.setX(qBound(-kMouseTravel, m_rightPawOffset.x(), kMouseTravel));
+        m_rightPawOffset.setY(qBound(-kMouseTravel, m_rightPawOffset.y(), kMouseTravel));
+    }
+    m_lastCursorPos = cursor;
+    m_haveCursorPos = true;
+
+    m_rightPawOffset *= std::exp(-3.2 * dt);
+
+    const bool anyButton = m_frame.mouseButtons[MBtnLeft] || m_frame.mouseButtons[MBtnRight]
+                           || m_frame.mouseButtons[MBtnMiddle] || m_frame.mouseButtons[MBtnX1]
+                           || m_frame.mouseButtons[MBtnX2];
+    m_rightPawPress += ((anyButton ? 1.0 : 0.0) - m_rightPawPress) * easeFactor(30.0, dt);
+}
+
+// ---------------------------------------------------------------------------
 // Menu and tray
 // ---------------------------------------------------------------------------
 
@@ -268,8 +349,21 @@ void PetWindow::buildMenu()
 {
     m_menu = new QMenu(this);
 
-    m_actMappings = m_menu->addAction(QStringLiteral("启用按键 / 鼠标映射"));
+    m_actVisible = m_menu->addAction(QStringLiteral("显示桌宠"));
+    m_actVisible->setCheckable(true);
+    connect(m_actVisible, &QAction::toggled, this, [this](bool on) {
+        setVisible(on);
+        if (on) {
+            raise();
+            say(QStringLiteral("我回来啦～"), 1500);
+        }
+    });
+
+    m_menu->addSeparator();
+
+    m_actMappings = m_menu->addAction(QStringLiteral("启用按键 / 鼠标映射（改键）"));
     m_actMappings->setCheckable(true);
+    m_actMappings->setToolTip(QStringLiteral("默认关闭。开启后按键会被替换成别的动作，而不只是显示出来。"));
     connect(m_actMappings, &QAction::toggled, this, &PetWindow::setMappingEnabled);
 
     QAction *edit = m_menu->addAction(QStringLiteral("编辑映射规则…"));
@@ -288,7 +382,7 @@ void PetWindow::buildMenu()
     m_actClickThru->setCheckable(true);
     connect(m_actClickThru, &QAction::toggled, this, &PetWindow::setClickThrough);
 
-    QMenu *sizeMenu = m_menu->addMenu(QStringLiteral("宠物大小"));
+    QMenu *sizeMenu = m_menu->addMenu(QStringLiteral("显示大小"));
     auto *group = new QActionGroup(sizeMenu);
     group->setExclusive(true);
     const struct { int percent; const char *label; } sizes[] = {
@@ -307,16 +401,6 @@ void PetWindow::buildMenu()
 
     m_menu->addSeparator();
 
-    m_actVisible = m_menu->addAction(QStringLiteral("显示宠物"));
-    m_actVisible->setCheckable(true);
-    connect(m_actVisible, &QAction::toggled, this, [this](bool on) {
-        setVisible(on);
-        if (on) {
-            raise();
-            say(QStringLiteral("我回来啦～"), 1500);
-        }
-    });
-
     QAction *about = m_menu->addAction(QStringLiteral("关于"));
     connect(about, &QAction::triggered, this, &PetWindow::showAbout);
 
@@ -331,8 +415,8 @@ void PetWindow::buildTray()
 
     m_tray = new QSystemTrayIcon(this);
     m_tray->setIcon(PetRenderer::makeIcon(32));
-    m_tray->setToolTip(QStringLiteral("桌宠 · 全局按键与鼠标映射"));
-    // The very same QMenu instance backs the right-click menu on the pet, so
+    m_tray->setToolTip(QStringLiteral("桌宠 · 按键鼠标可视化"));
+    // The very same QMenu instance backs the right-click menu on the scene, so
     // the two can never drift out of sync.
     m_tray->setContextMenu(m_menu);
     m_tray->show();
@@ -350,12 +434,6 @@ void PetWindow::syncMenuState()
     m_actClickThru->setChecked(m_clickThrough);
     m_actOnTop->setChecked(m_alwaysOnTop);
     m_actVisible->setChecked(isVisible());
-
-    if (m_tray) {
-        m_tray->setToolTip(m_mappingsOn
-                               ? QStringLiteral("桌宠 · 映射已启用")
-                               : QStringLiteral("桌宠 · 映射已暂停"));
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +444,7 @@ void PetWindow::setMappingEnabled(bool on)
 {
     m_mappingsOn = on;
     m_engine.setEnabled(on);
-    say(on ? QStringLiteral("映射已开启") : QStringLiteral("映射已暂停"), 1300);
+    say(on ? QStringLiteral("改键已开启") : QStringLiteral("改键已关闭"), 1300);
     saveConfig();
     syncMenuState();
 }
@@ -410,7 +488,6 @@ void PetWindow::setAlwaysOnTop(bool on)
         show();
         move(where);
         if (m_clickThrough) {
-            // The recreated window lost the extended styles.
             const HWND hwnd = reinterpret_cast<HWND>(winId());
             LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             style |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
@@ -466,13 +543,13 @@ void PetWindow::showAbout()
     box.setIconPixmap(PetRenderer::makeIcon(64).pixmap(64, 64));
     box.setTextFormat(Qt::RichText);
     box.setText(QStringLiteral(
-        "<b>桌宠 · 全局按键与鼠标映射</b><br><br>"
-        "基于 Qt 6 + Win32 底层钩子（WH_KEYBOARD_LL / WH_MOUSE_LL）与 "
-        "SendInput 实现。<br><br>"
-        "· 左键拖动：移动宠物，单击可以摸摸它<br>"
+        "<b>桌宠 · 按键鼠标可视化</b><br><br>"
+        "猫的左边爪子跟着你按下的键走，右边爪子跟着你的鼠标动。<br>"
+        "基于 Qt 6 + Win32 底层钩子（WH_KEYBOARD_LL / WH_MOUSE_LL）。<br><br>"
+        "· 左键拖动：移动位置<br>"
         "· 右键：打开菜单<br>"
         "· 托盘图标：菜单常驻入口<br>"
-        "· 映射规则保存在 <code>%1</code>").arg(configFilePath()));
+        "· 配置保存在 <code>%1</code>").arg(configFilePath()));
     box.exec();
 }
 
@@ -494,15 +571,14 @@ void PetWindow::onRuleFired(const QString &name, const QString &action)
 {
     setMood(Mood::Happy, 1800);
     say(QStringLiteral("%1 → %2").arg(name, action), 1500);
-    m_lastInteraction = m_clock.elapsed();
+    m_lastActivity = m_clock.elapsed();
 }
 
 void PetWindow::onHookStatus(bool installed, const QString &detail)
 {
     if (installed) {
-        qInfo("PetWindow: mapping ready (%d rules, enabled=%d)",
-              int(m_engine.rules().size()), int(m_mappingsOn));
-        say(QStringLiteral("映射已就绪"), 1600);
+        qInfo("PetWindow: hook ready");
+        say(QStringLiteral("准备就绪"), 1400);
         return;
     }
 
@@ -534,8 +610,9 @@ void PetWindow::setMood(Mood mood, int holdMs)
 
 void PetWindow::updateFrameInterval()
 {
-    const bool busy = (m_mood == Mood::Walk || m_mood == Mood::Happy
-                       || m_mood == Mood::Drag || m_mood == Mood::Surprised);
+    // Typing needs a smooth paw, so anything but plain idle runs at 60 fps.
+    const bool busy = (m_mood != Mood::Idle) || !m_pressedKeys.isEmpty()
+                      || m_rightPawPress > 0.01 || m_leftPawPress > 0.01;
     const int wanted = busy ? kFrameIntervalBusy : kFrameIntervalIdle;
     if (m_frameTimer && m_frameTimer->interval() != wanted)
         m_frameTimer->setInterval(wanted);
@@ -544,8 +621,7 @@ void PetWindow::updateFrameInterval()
 void PetWindow::scheduleBlink()
 {
     // Irregular intervals read as alive; a fixed period reads as a metronome.
-    const int delay = QRandomGenerator::global()->bounded(2200, 6200);
-    m_blinkTimer->start(delay);
+    m_blinkTimer->start(QRandomGenerator::global()->bounded(2200, 6200));
 }
 
 void PetWindow::say(const QString &text, int holdMs)
@@ -557,11 +633,6 @@ void PetWindow::say(const QString &text, int holdMs)
 
 void PetWindow::updateGaze()
 {
-    if (m_mood == Mood::Sleep) {
-        m_frame.gaze = QPointF(0.0, 0.0);
-        return;
-    }
-
     const QPoint center = mapToGlobal(rect().center());
     const QPoint cursor = QCursor::pos();
     const qreal dx = cursor.x() - center.x();
@@ -572,8 +643,6 @@ void PetWindow::updateGaze()
         return;
     }
 
-    // Pupils saturate once the cursor is a screen-width away, so they are
-    // always visibly tracking rather than pinned to a corner.
     const qreal reach = qMin(1.0, len / 340.0);
     m_frame.gaze = QPointF(dx / len * reach, dy / len * reach * 0.85);
 }
@@ -581,6 +650,9 @@ void PetWindow::updateGaze()
 void PetWindow::tick()
 {
     const qint64 now = m_clock.elapsed();
+    const qreal dt = qBound(0.001, (now - m_lastTick) / 1000.0, 0.25);
+    m_lastTick = now;
+
     const qreal t = now / 1000.0;
 
     m_frame.time = t;
@@ -600,37 +672,20 @@ void PetWindow::tick()
         m_frame.blink = 0.0;
     }
 
-    // --- wander -----------------------------------------------------------
-    if (m_mood == Mood::Walk)
-        wanderStep();
+    // --- mood expiry ------------------------------------------------------
+    if (m_moodUntil > 0 && now >= m_moodUntil)
+        setMood(Mood::Idle);
 
-    // --- fall asleep when ignored ----------------------------------------
-    if (m_mood == Mood::Idle && !m_dragging && !m_wandering
-        && now - m_lastInteraction > kSleepAfterMs) {
-        setMood(Mood::Sleep);
-        say(QStringLiteral("Zzz…"), 3000);
-    }
+    updatePaws(dt);
+    updateFrameInterval();
 
-    // --- mood-driven motion ----------------------------------------------
-    qreal hop = 0.0;
-    qreal walkPhase = 0.0;
-    switch (m_mood) {
-    case Mood::Walk:
-        hop = qAbs(std::sin(t * 8.0)) * 0.10;
-        walkPhase = t * 9.0;
-        break;
-    case Mood::Happy:
-        hop = qAbs(std::sin(t * 6.5)) * 0.24;
-        break;
-    case Mood::Surprised:
-        hop = qAbs(std::sin(t * 3.0)) * 0.12;
-        break;
-    default:
-        break;
-    }
-    m_frame.hop = hop;
-    m_frame.walkPhase = walkPhase;
+    // --- publish frame state ----------------------------------------------
     m_frame.mood = m_mood;
+    m_frame.pressedKeys = m_pressedKeys;
+    m_frame.leftPaw = m_leftPawPos;
+    m_frame.leftPawPress = m_leftPawPress;
+    m_frame.rightPawOffset = m_rightPawOffset;
+    m_frame.rightPawPress = m_rightPawPress;
 
     updateGaze();
 
@@ -647,68 +702,14 @@ void PetWindow::tick()
     }
 
     // --- idle chatter -----------------------------------------------------
-    if (m_mood == Mood::Idle && m_bubble.isEmpty()
-        && now - m_lastInteraction > 45000
+    if (m_mood == Mood::Idle && m_bubble.isEmpty() && m_pressedKeys.isEmpty()
+        && now - m_lastActivity > 45000
         && QRandomGenerator::global()->bounded(1000) < 2) {
-        const int i = QRandomGenerator::global()->bounded(4);
-        say(idleChatter().at(i), 2600);
-        m_lastInteraction = now;
+        say(idleChatter().at(QRandomGenerator::global()->bounded(4)), 2600);
+        m_lastActivity = now;
     }
 
     update();
-}
-
-// ---------------------------------------------------------------------------
-// Wandering
-// ---------------------------------------------------------------------------
-
-void PetWindow::startWander()
-{
-    if (m_dragging || m_clickThrough || m_mood == Mood::Sleep)
-        return;
-
-    QScreen *screen = QGuiApplication::screenAt(frameGeometry().center());
-    if (!screen)
-        screen = QGuiApplication::primaryScreen();
-    if (!screen)
-        return;
-
-    const QRect avail = screen->availableGeometry();
-    const int minX = avail.left() - width() / 3;
-    const int maxX = avail.right() - width() * 2 / 3;
-    if (maxX <= minX)
-        return;
-
-    m_wanderTargetX = QRandomGenerator::global()->bounded(minX, maxX);
-    m_wandering = true;
-    setMood(Mood::Walk);
-    m_lastInteraction = m_clock.elapsed();
-
-    m_wanderTimer->start(QRandomGenerator::global()->bounded(9000, 26000));
-}
-
-void PetWindow::stopWander()
-{
-    m_wandering = false;
-    if (m_mood == Mood::Walk)
-        setMood(Mood::Idle);
-}
-
-void PetWindow::wanderStep()
-{
-    const int cx = x();
-    const int remaining = m_wanderTargetX - cx;
-    constexpr int kStep = 3;
-
-    if (qAbs(remaining) <= kStep) {
-        move(m_wanderTargetX, y());
-        stopWander();
-        if (QRandomGenerator::global()->bounded(100) < 30)
-            say(QStringLiteral("到啦～"), 1400);
-        return;
-    }
-
-    move(cx + (remaining > 0 ? kStep : -kStep), y());
 }
 
 // ---------------------------------------------------------------------------
@@ -727,9 +728,8 @@ void PetWindow::mousePressEvent(QMouseEvent *event)
         m_dragging = true;
         m_dragMoved = false;
         m_dragOffset = event->globalPosition().toPoint() - frameGeometry().topLeft();
-        stopWander();
         setMood(Mood::Drag);
-        m_lastInteraction = m_clock.elapsed();
+        m_lastActivity = m_clock.elapsed();
         event->accept();
         return;
     }
@@ -743,7 +743,7 @@ void PetWindow::mouseMoveEvent(QMouseEvent *event)
         if ((target - pos()).manhattanLength() > 3)
             m_dragMoved = true;
         move(target);
-        m_lastInteraction = m_clock.elapsed();
+        m_lastActivity = m_clock.elapsed();
         event->accept();
         return;
     }
@@ -754,7 +754,7 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton && m_dragging) {
         m_dragging = false;
-        m_lastInteraction = m_clock.elapsed();
+        m_lastActivity = m_clock.elapsed();
 
         if (m_dragMoved) {
             setMood(Mood::Idle);
@@ -772,7 +772,7 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event)
 
 void PetWindow::mouseDoubleClickEvent(QMouseEvent *event)
 {
-    m_lastInteraction = m_clock.elapsed();
+    m_lastActivity = m_clock.elapsed();
     setMood(Mood::Surprised, 1600);
     say(QStringLiteral("哇！"), 1400);
     event->accept();
@@ -787,7 +787,7 @@ void PetWindow::contextMenuEvent(QContextMenuEvent *event)
 
 void PetWindow::closeEvent(QCloseEvent *event)
 {
-    // Closing the pet only hides it; the tray icon is the way out.
+    // Closing the scene only hides it; the tray icon is the way out.
     if (m_tray && m_tray->isVisible()) {
         hide();
         syncMenuState();

@@ -22,6 +22,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
+#include <QHash>
+#include <QPainter>
+#include <QPixmap>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -275,6 +278,70 @@ int runSelfTest()
 
 } // namespace
 
+// Renders the scene once, offscreen, to a PNG.  This is how the drawing gets
+// checked on a machine nobody can sit in front of -- and how the pressed-key
+// and paw states can be inspected at all, since the live hook deliberately
+// ignores the synthesised events a test would have to use to drive it.
+static int renderToFile(const QString &path, const QString &keys, const QString &buttons)
+{
+    const int factor = 3;
+    const QSize canvas = PetRenderer::canvasUnits();
+    QPixmap pixmap(canvas * factor);
+    pixmap.fill(QColor(0x20, 0x22, 0x2A)); // stand-in for a desktop behind it
+
+    PetFrame frame;
+    frame.time = 0.4;
+    frame.mood = Mood::Idle;
+    frame.leftPaw = PetRenderer::leftPawRestPosition();
+    frame.blink = 0.0;
+
+    // Keys arrive as a comma-separated list of names, e.g. "A,S,Space".
+    if (!keys.isEmpty()) {
+        const QStringList names = keys.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &raw : names) {
+            bool ok = false;
+            const quint32 vk = vkFromName(raw.trimmed(), &ok);
+            if (!ok || !PetRenderer::hasKey(vk)) {
+                writeLine(QStringLiteral("render: unknown key name '%1'").arg(raw.trimmed()));
+                return 2;
+            }
+            frame.pressedKeys.insert(vk);
+            frame.leftPaw = PetRenderer::keyCentre(vk); // reach for the last one
+        }
+        frame.leftPawPress = 1.0;
+    }
+
+    const QStringList btnNames = buttons.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &raw : btnNames) {
+        static const QHash<QString, int> map = {
+            {QStringLiteral("left"), MBtnLeft},   {QStringLiteral("right"), MBtnRight},
+            {QStringLiteral("middle"), MBtnMiddle}, {QStringLiteral("x1"), MBtnX1},
+            {QStringLiteral("x2"), MBtnX2},
+        };
+        const auto it = map.constFind(raw.trimmed().toLower());
+        if (it == map.constEnd()) {
+            writeLine(QStringLiteral("render: unknown button '%1'").arg(raw.trimmed()));
+            return 2;
+        }
+        frame.mouseButtons[it.value()] = true;
+        frame.rightPawPress = 1.0;
+        frame.rightPawOffset = QPointF(2.5, -1.5);
+    }
+
+    {
+        QPainter p(&pixmap);
+        PetRenderer::render(p, pixmap.size(), frame);
+    }
+
+    if (!pixmap.save(path)) {
+        writeLine(QStringLiteral("render: could not write %1").arg(path));
+        return 1;
+    }
+    writeLine(QStringLiteral("render: wrote %1 (%2x%3)")
+                  .arg(path).arg(pixmap.width()).arg(pixmap.height()));
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -286,8 +353,25 @@ int main(int argc, char *argv[])
     // process, and the last window closing is the normal state while hidden.
     QApplication::setQuitOnLastWindowClosed(false);
 
-    if (app.arguments().contains(QStringLiteral("--selftest")))
+    const QStringList arguments = app.arguments();
+
+    if (arguments.contains(QStringLiteral("--selftest")))
         return runSelfTest();
+
+    if (arguments.contains(QStringLiteral("--render"))) {
+        const int at = arguments.indexOf(QStringLiteral("--render"));
+        const bool hasPath = (at + 1 < arguments.size())
+                             && !arguments.at(at + 1).startsWith(QLatin1Char('-'));
+        const QString path = hasPath ? arguments.at(at + 1) : QStringLiteral("scene.png");
+
+        const int keyAt = arguments.indexOf(QStringLiteral("--keys"));
+        const int btnAt = arguments.indexOf(QStringLiteral("--buttons"));
+        const QString keys = (keyAt >= 0 && keyAt + 1 < arguments.size())
+                                 ? arguments.at(keyAt + 1) : QString();
+        const QString buttons = (btnAt >= 0 && btnAt + 1 < arguments.size())
+                                    ? arguments.at(btnAt + 1) : QString();
+        return renderToFile(path, keys, buttons);
+    }
 
     qInstallMessageHandler(messageHandler);
     qInfo("DesktopPet %s starting", qUtf8Printable(QApplication::applicationVersion()));

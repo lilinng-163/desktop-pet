@@ -47,6 +47,17 @@ signals:
     void ruleFired(const QString &name, const QString &action);
     void hookStatus(bool installed, const QString &detail);
 
+    // Raw input activity, for the on-screen keyboard / mouse display.  These
+    // report what the *user* did: events this program synthesised are filtered
+    // out before we get here, so a remap never shows up as if the user had
+    // typed its output.
+    //
+    // Key and button rates are low enough to afford a queued signal per event.
+    // Mouse *movement* is not, which is why it has no signal: the window reads
+    // the cursor position on its own animation frame instead.
+    void keyActivity(quint32 vk, bool down);
+    void mouseButtonActivity(int btn, bool down);
+
 protected:
     void run() override;
 

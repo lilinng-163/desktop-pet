@@ -17,6 +17,8 @@ qt_standard_project_setup()
 
 qt_add_executable(DesktopPet
     src/main.cpp
+    src/KeyboardLayout.h
+    src/KeyboardLayout.cpp
     src/MappingRule.h
     src/MappingRule.cpp
     src/InputSimulator.h
