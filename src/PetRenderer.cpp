@@ -35,7 +35,7 @@ namespace {
 // ---------------------------------------------------------------------------
 
 constexpr qreal kCanvasW = 270.0;
-constexpr qreal kCanvasH = 168.0;
+constexpr qreal kCanvasH = 178.0;
 
 // ---------------------------------------------------------------------------
 // The desk
@@ -54,8 +54,8 @@ QTransform deskTransform()
     static const QTransform transform = [] {
         const QPolygonF src{QPointF(0.0, 0.0), QPointF(kDeskW, 0.0),
                             QPointF(kDeskW, kDeskH), QPointF(0.0, kDeskH)};
-        const QPolygonF dst{QPointF(30.0, 88.0), QPointF(248.0, 72.0),
-                            QPointF(260.0, 116.0), QPointF(14.0, 132.0)};
+        const QPolygonF dst{QPointF(30.0, 98.0), QPointF(248.0, 82.0),
+                            QPointF(260.0, 126.0), QPointF(14.0, 142.0)};
         QTransform t;
         QTransform::quadToQuad(src, dst, t);
         return t;
@@ -65,9 +65,9 @@ QTransform deskTransform()
 
 // The desk's back edge, extended past the plane so it crosses the whole frame.
 constexpr qreal kEdgeLx = -10.0;
-constexpr qreal kEdgeLy = 90.9;
+constexpr qreal kEdgeLy = 100.9;
 constexpr qreal kEdgeRx = 280.0;
-constexpr qreal kEdgeRy = 69.6;
+constexpr qreal kEdgeRy = 79.6;
 
 // ---------------------------------------------------------------------------
 // Keyboard
@@ -145,46 +145,46 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
-// Traced from the reference.  Three things carry the whole "turned head" read,
-// and all three were missing from the earlier attempts:
-//
-//   1. the face sits in the LEFT THIRD of the head, not centred on it -- the
-//      right half of the skull is simply empty, which is what a head turned
-//      away from you actually looks like;
-//   2. the two eyes are at different HEIGHTS, the far one sitting lower;
-//   3. a cream muzzle patch under the mouth, and three stripes on the forehead.
-//
-// Centring the face was the reason the cat kept reading as a mask looking
-// straight at the camera no matter how the outline was drawn.
-constexpr qreal kEyeNearX = 100.0;
-constexpr qreal kEyeNearY = 56.0;
-constexpr qreal kEyeFarX  = 150.0;
-constexpr qreal kEyeFarY  = 68.0;
-constexpr qreal kEyeR     = 4.0;
-
-constexpr qreal kMouthX = 118.0;
-constexpr qreal kMouthY = 74.0;
-
+// The silhouette is assembled from primitives and merged with a path union,
+// rather than hand-written as one bezier chain.  Hand-writing it produced a
+// lumpy loaf with two spikes on top; a union of a skull, two triangles and a
+// pair of shoulders cannot go wrong that way, and the merged outline comes out
+// as a single clean contour with no seams where the parts meet.
 QPainterPath catBodyPath()
 {
-    QPainterPath p;
-    p.moveTo(50.0, 118.0);
+    // Skull.
+    QPainterPath head;
+    head.addEllipse(QPointF(128.0, 64.0), 56.0, 54.0);
 
-    // Left flank, rising into the near ear.
-    p.cubicTo(46.0, 84.0, 64.0, 50.0, 92.0, 36.0);
-    p.lineTo(112.0, 6.0);    // near ear tip
-    p.lineTo(128.0, 30.0);
-    // The dome of the skull, sweeping across to the far ear.
-    p.cubicTo(144.0, 24.0, 164.0, 22.0, 178.0, 24.0);
-    p.lineTo(198.0, 2.0);    // far ear tip
-    p.lineTo(210.0, 30.0);
-    // Right flank down into the shoulders.
-    p.cubicTo(218.0, 52.0, 218.0, 86.0, 212.0, 118.0);
-    // The bottom hides behind the desk edge; only its rough shape matters.
-    p.cubicTo(208.0, 148.0, 54.0, 148.0, 50.0, 118.0);
-    p.closeSubpath();
-    return p;
+    // Ears.  Both sit near the top-left of the visible skull and close
+    // together, which is what a head turned away from you actually shows -- the
+    // far ear only just clears the near one.  Spreading them to the two top
+    // corners is the single thing that made the earlier versions read as a mask
+    // staring straight at the camera.  (The big shape on the right of
+    // the reference is the cat's raised paw, not an ear -- reading it as an ear
+    // is what produced the enormous spike this used to have.)
+    QPainterPath earNear;
+    earNear.addPolygon(QPolygonF({QPointF(78.0, 54.0), QPointF(92.0, 8.0), QPointF(124.0, 36.0)}));
+    QPainterPath earFar;
+    earFar.addPolygon(QPolygonF({QPointF(128.0, 32.0), QPointF(149.0, 6.0), QPointF(165.0, 50.0)}));
+
+    // Shoulders, wide enough to reach past the head on both sides.
+    QPainterPath shoulders;
+    shoulders.addEllipse(QPointF(128.0, 130.0), 94.0, 54.0);
+
+    return head.united(earNear).united(earFar).united(shoulders);
 }
+
+// Face placement.  Kept from the reference: everything sits in the LEFT half
+// of the skull and the far eye rides lower than the near one.
+constexpr qreal kEyeNearX = 96.0;
+constexpr qreal kEyeNearY = 58.0;
+constexpr qreal kEyeFarX  = 140.0;
+constexpr qreal kEyeFarY  = 70.0;
+constexpr qreal kEyeR     = 4.2;
+
+constexpr qreal kMouthX = 110.0;
+constexpr qreal kMouthY = 78.0;
 
 // ---------------------------------------------------------------------------
 // Palette
@@ -426,7 +426,7 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     // --- muzzle -----------------------------------------------------------
     p.setPen(Qt::NoPen);
     p.setBrush(pal.muzzle);
-    p.drawEllipse(QPointF(kMouthX + 2.0, kMouthY + 7.0), 26.0, 15.0);
+    p.drawEllipse(QPointF(kMouthX + 2.0, kMouthY + 8.0), 27.0, 15.0);
 
     // --- forehead stripes --------------------------------------------------
     // Short, slightly fanning marks.  They are the cheapest way to make an
@@ -434,8 +434,8 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(pal.stripe, 3.0, Qt::SolidLine, Qt::RoundCap));
     for (int i = 0; i < 3; ++i) {
-        const qreal x = 142.0 + i * 10.0;
-        p.drawLine(QPointF(x, 34.0 + i * 1.5), QPointF(x + 7.0, 48.0 + i * 1.5));
+        const qreal x = 150.0 + i * 11.0;
+        p.drawLine(QPointF(x, 32.0 + i * 3.0), QPointF(x + 8.0, 48.0 + i * 3.0));
     }
 
     // --- eyes -------------------------------------------------------------
