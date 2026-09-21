@@ -60,7 +60,7 @@ constexpr int kDefaultMarginRight = 24;
 
 // How quickly things chase their targets, per second.  Higher is snappier.
 constexpr qreal kLeftPawEase = 22.0;  // the paw must land on the key promptly
-constexpr qreal kMouseEase   = 11.0;  // the hand dragging the mouse lags a little
+constexpr qreal kMouseEase   = 30.0;  // tight enough that a fast swipe still tracks
 
 QString configFilePath()
 {

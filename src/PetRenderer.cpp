@@ -92,10 +92,11 @@ constexpr qreal kKeyDepth = 1.15;
 constexpr qreal kBoardW = kBoardUnits * kKeyPitch - kKeyGap;
 constexpr qreal kBoardH = kRowCount * kKeyPitch - kKeyGap;
 
-// Where the keyboard sits on the desk.
-constexpr qreal kKbX = 56.0;
+// Where the keyboard sits on the desk.  Pushed right of the pad, which grew so
+// the mouse has somewhere to travel.
+constexpr qreal kKbX = 62.0;
 constexpr qreal kKbY = 4.0;
-constexpr qreal kKbW = 140.0;
+constexpr qreal kKbW = 138.0;
 constexpr qreal kKbH = 38.0;
 
 QTransform boardTransform()
@@ -125,14 +126,14 @@ constexpr qreal kPadW = 90.0;
 constexpr qreal kPadH = 42.0;
 
 constexpr qreal kPadX = 2.0;
-constexpr qreal kPadY = 5.0;
-constexpr qreal kPadDw = 48.0;
-constexpr qreal kPadDh = 36.0;
+constexpr qreal kPadY = 3.0;
+constexpr qreal kPadDw = 54.0;
+constexpr qreal kPadDh = 40.0;
 
-constexpr qreal kMouseW = 22.0;
-constexpr qreal kMouseH = 26.0;
+constexpr qreal kMouseW = 19.0;
+constexpr qreal kMouseH = 23.0;
 constexpr qreal kMouseDepth = 4.0;
-constexpr qreal kPadMargin = 2.5;
+constexpr qreal kPadMargin = 1.5;
 
 QTransform padTransform()
 {
