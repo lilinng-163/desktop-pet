@@ -44,6 +44,12 @@ constexpr qreal kCanvasH = 178.0;
 // this space, which is what makes them line up: two objects sharing a plane
 // cannot disagree about depth, whereas two hand-tuned quads always eventually
 // will.
+//
+// The plane is symmetric about the middle of the frame and its near and far
+// edges are horizontal.  That is what "sitting in front of the cat" looks like:
+// the camera is square on, so lines running across the desk stay level on
+// screen and only the lines running away from us converge.  Tilting those cross
+// edges was what made the whole desk read as being on a slope.
 // ---------------------------------------------------------------------------
 
 constexpr qreal kDeskW = 210.0;
@@ -54,8 +60,8 @@ QTransform deskTransform()
     static const QTransform transform = [] {
         const QPolygonF src{QPointF(0.0, 0.0), QPointF(kDeskW, 0.0),
                             QPointF(kDeskW, kDeskH), QPointF(0.0, kDeskH)};
-        const QPolygonF dst{QPointF(30.0, 98.0), QPointF(248.0, 82.0),
-                            QPointF(260.0, 126.0), QPointF(14.0, 142.0)};
+        const QPolygonF dst{QPointF(46.0, 96.0), QPointF(224.0, 96.0),
+                            QPointF(260.0, 144.0), QPointF(10.0, 144.0)};
         QTransform t;
         QTransform::quadToQuad(src, dst, t);
         return t;
@@ -64,10 +70,11 @@ QTransform deskTransform()
 }
 
 // The desk's back edge, extended past the plane so it crosses the whole frame.
+// Level, because the camera is.
 constexpr qreal kEdgeLx = -10.0;
-constexpr qreal kEdgeLy = 100.9;
+constexpr qreal kEdgeLy = 96.0;
 constexpr qreal kEdgeRx = 280.0;
-constexpr qreal kEdgeRy = 79.6;
+constexpr qreal kEdgeRy = 96.0;
 
 // ---------------------------------------------------------------------------
 // Keyboard
@@ -86,10 +93,10 @@ constexpr qreal kBoardW = kBoardUnits * kKeyPitch - kKeyGap;
 constexpr qreal kBoardH = kRowCount * kKeyPitch - kKeyGap;
 
 // Where the keyboard sits on the desk.
-constexpr qreal kKbX = 72.0;
+constexpr qreal kKbX = 56.0;
 constexpr qreal kKbY = 4.0;
-constexpr qreal kKbW = 134.0;
-constexpr qreal kKbH = 39.0;
+constexpr qreal kKbW = 140.0;
+constexpr qreal kKbH = 38.0;
 
 QTransform boardTransform()
 {
@@ -117,10 +124,10 @@ QTransform boardTransform()
 constexpr qreal kPadW = 90.0;
 constexpr qreal kPadH = 42.0;
 
-constexpr qreal kPadX = 3.0;
-constexpr qreal kPadY = 6.0;
-constexpr qreal kPadDw = 62.0;
-constexpr qreal kPadDh = 37.0;
+constexpr qreal kPadX = 2.0;
+constexpr qreal kPadY = 5.0;
+constexpr qreal kPadDw = 48.0;
+constexpr qreal kPadDh = 36.0;
 
 constexpr qreal kMouseW = 22.0;
 constexpr qreal kMouseH = 26.0;
@@ -145,46 +152,49 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
-// The silhouette is assembled from primitives and merged with a path union,
-// rather than hand-written as one bezier chain.  Hand-writing it produced a
-// lumpy loaf with two spikes on top; a union of a skull, two triangles and a
-// pair of shoulders cannot go wrong that way, and the merged outline comes out
-// as a single clean contour with no seams where the parts meet.
+// The camera is square on to the cat -- we are sitting opposite it -- so the
+// skull is a plain round ellipse rather than a foreshortened one, and the face
+// sits in the middle of it.  Trying to draw the cat for an angled camera while
+// the desk was drawn for a level one is what made the two halves of this scene
+// look like they came from different pictures.
+//
+// The silhouette is assembled from primitives and merged with a path union
+// rather than hand-written as one bezier chain: a union cannot produce a lumpy
+// loaf with spikes on it, and the merged outline is a single clean contour.
+constexpr qreal kHeadX  = 128.0;
+constexpr qreal kHeadY  = 68.0;
+constexpr qreal kHeadRx = 58.0;
+constexpr qreal kHeadRy = 54.0;
+
 QPainterPath catBodyPath()
 {
-    // Skull.
     QPainterPath head;
-    head.addEllipse(QPointF(128.0, 64.0), 56.0, 54.0);
+    head.addEllipse(QPointF(kHeadX, kHeadY), kHeadRx, kHeadRy);
 
-    // Ears.  Both sit near the top-left of the visible skull and close
-    // together, which is what a head turned away from you actually shows -- the
-    // far ear only just clears the near one.  Spreading them to the two top
-    // corners is the single thing that made the earlier versions read as a mask
-    // staring straight at the camera.  (The big shape on the right of
-    // the reference is the cat's raised paw, not an ear -- reading it as an ear
-    // is what produced the enormous spike this used to have.)
-    QPainterPath earNear;
-    earNear.addPolygon(QPolygonF({QPointF(78.0, 54.0), QPointF(92.0, 8.0), QPointF(124.0, 36.0)}));
-    QPainterPath earFar;
-    earFar.addPolygon(QPolygonF({QPointF(128.0, 32.0), QPointF(149.0, 6.0), QPointF(165.0, 50.0)}));
+    // Ears, mirrored about the head's centre line with the near one a shade
+    // larger, so the cat is square on without being a symmetric stamp.
+    QPainterPath earLeft;
+    earLeft.addPolygon(QPolygonF({QPointF(76.0, 46.0), QPointF(91.0, 4.0), QPointF(125.0, 30.0)}));
+    QPainterPath earRight;
+    earRight.addPolygon(QPolygonF({QPointF(180.0, 48.0), QPointF(165.0, 7.0), QPointF(131.0, 30.0)}));
 
-    // Shoulders, wide enough to reach past the head on both sides.
     QPainterPath shoulders;
-    shoulders.addEllipse(QPointF(128.0, 130.0), 94.0, 54.0);
+       // Narrow enough that the outline flows out of the head instead of
+    // turning into one wide slab with a face on it.
+    shoulders.addEllipse(QPointF(kHeadX, 134.0), 78.0, 46.0);
 
-    return head.united(earNear).united(earFar).united(shoulders);
+    return head.united(earLeft).united(earRight).united(shoulders);
 }
 
-// Face placement.  Kept from the reference: everything sits in the LEFT half
-// of the skull and the far eye rides lower than the near one.
-constexpr qreal kEyeNearX = 96.0;
-constexpr qreal kEyeNearY = 58.0;
-constexpr qreal kEyeFarX  = 140.0;
-constexpr qreal kEyeFarY  = 70.0;
-constexpr qreal kEyeR     = 4.2;
+// Face, centred on the skull.
+constexpr qreal kEyeNearX = 105.0;
+constexpr qreal kEyeNearY = 72.0;
+constexpr qreal kEyeFarX  = 151.0;
+constexpr qreal kEyeFarY  = 72.0;
+constexpr qreal kEyeR     = 5.4;
 
-constexpr qreal kMouthX = 110.0;
-constexpr qreal kMouthY = 78.0;
+constexpr qreal kMouthX = 128.0;
+constexpr qreal kMouthY = 84.0;
 
 // ---------------------------------------------------------------------------
 // Palette
@@ -426,7 +436,7 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     // --- muzzle -----------------------------------------------------------
     p.setPen(Qt::NoPen);
     p.setBrush(pal.muzzle);
-    p.drawEllipse(QPointF(kMouthX + 2.0, kMouthY + 8.0), 27.0, 15.0);
+    p.drawEllipse(QPointF(kMouthX, kMouthY + 4.0), 26.0, 13.0);
 
     // --- forehead stripes --------------------------------------------------
     // Short, slightly fanning marks.  They are the cheapest way to make an
@@ -434,8 +444,8 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(pal.stripe, 3.0, Qt::SolidLine, Qt::RoundCap));
     for (int i = 0; i < 3; ++i) {
-        const qreal x = 150.0 + i * 11.0;
-        p.drawLine(QPointF(x, 32.0 + i * 3.0), QPointF(x + 8.0, 48.0 + i * 3.0));
+        const qreal x = 142.0 + i * 11.0;
+        p.drawLine(QPointF(x, 38.0 + i * 3.0), QPointF(x + 8.0, 52.0 + i * 3.0));
     }
 
     // --- eyes -------------------------------------------------------------
