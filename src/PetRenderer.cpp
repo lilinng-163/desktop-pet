@@ -245,10 +245,10 @@ struct Palette {
     // a solid grey, and the paws blue rather than the white they would be on a
     // real cat.
     QColor body;
+    QColor bodyShade;
     QColor white;
     QColor stripe;
     QColor eye;
-    QColor bean;
 
     QColor plate;
     QColor cap;
@@ -262,10 +262,10 @@ struct Palette {
 
     explicit Palette(const QColor &base)
         : body(base)
+        , bodyShade(shade(base, -44))
         , white(QColor(0xF7, 0xFA, 0xFF))
         , stripe(shade(base, -52))
         , eye(QColor(0x24, 0x38, 0x4C))
-        , bean(QColor(0xF2, 0xA3, 0xB8))
         , plate(QColor(0xC3, 0xC8, 0xD3))
         , cap(QColor(0xFB, 0xFC, 0xFE))
         , capPress(base)
@@ -545,8 +545,11 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 // reference overlays do, and it needs no anatomy to justify itself.
 
 // The paws keep the plain circular silhouette -- that is what reads as a paw at
-// this size -- and get their detail from the toe beans inside it rather than
-// from a more complicated outline.
+// this size -- and get their detail from faint creases between the toes.
+//
+// The pads are deliberately NOT drawn.  A paw pressing a key shows the back of
+// the paw; showing the pads would mean we are looking at the underside of a
+// hand that is pushing down, which is not a thing hands do.
 void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
              qreal scale = 1.0)
 {
@@ -559,12 +562,18 @@ void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
     p.setBrush(pal.body);
     p.drawEllipse(at, r, r);
 
-    // Three toe beans in an arc with the pad below them.
-    p.setBrush(pal.bean);
-    const qreal br = r * 0.20;
-    for (int i = -1; i <= 1; ++i)
-        p.drawEllipse(QPointF(at.x() + i * r * 0.44, at.y() - r * 0.36), br, br * 1.15);
-    p.drawEllipse(QPointF(at.x(), at.y() + r * 0.24), r * 0.40, r * 0.31);
+    // Two creases dividing the front of the paw into three toes.  Faint enough
+    // to read as form rather than as lines.
+    QColor crease = pal.bodyShade;
+    crease.setAlpha(72);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(crease, 1.4, Qt::SolidLine, Qt::RoundCap));
+    // They fan outwards towards the front; converging instead made the paw look
+    // like it had a letter V stamped on it.
+    p.drawLine(QPointF(at.x() - r * 0.15, at.y() - r * 0.04),
+               QPointF(at.x() - r * 0.40, at.y() + r * 0.56));
+    p.drawLine(QPointF(at.x() + r * 0.15, at.y() - r * 0.04),
+               QPointF(at.x() + r * 0.40, at.y() + r * 0.56));
 }
 
 // ---------------------------------------------------------------------------
