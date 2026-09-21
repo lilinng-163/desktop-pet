@@ -9,6 +9,11 @@
 # Shell scripts must stay LF, or bash refuses to run them.
 *.sh   text eol=lf
 
+# NSIS reads the script as ANSI unless it finds a UTF-8 BOM, and all the UI text
+# in it is Chinese.  Keep CRLF; never let a tool rewrite the encoding.
+*.nsi  text eol=crlf
+*.nsh  text eol=crlf
+
 # Binary assets: never touch.
 *.png  binary
 *.ico  binary

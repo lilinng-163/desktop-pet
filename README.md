@@ -60,7 +60,26 @@
 
 工具不在这些位置时，用环境变量覆盖：`QT_ROOT` / `MINGW_BIN` / `CMAKE_BIN` / `NINJA_BIN`。
 
-### 2.2 一键构建
+### 2.2 打包成安装程序
+
+```bash
+./package.sh --install        # 构建 + 部署运行时 + 编 install 包 + 静默装到 E:\DesktopPet
+./package.sh                  # 只出安装包，产物在 build/DesktopPet-Setup-1.0.0.exe
+./package.sh --no-build       # 用 build/bin 里现成的内容再打一次包
+```
+
+生成的 setup 是一个单文件 NSIS 安装程序：装 exe、Qt 运行时、Qt 插件目录
+（**缺 `platforms/qwindows.dll` 程序会启动即死**），建开始菜单和桌面快捷方式，
+写「应用和功能」卸载项，并生成 `Uninstall.exe`。
+
+卸载走「应用和功能」或开始菜单里的「卸载 桌宠」，会**先关掉正在运行的副本**
+（否则文件被占用），再删目录、快捷方式和注册表项。卸载时会单独问一次
+**是否同时删除映射规则和窗口设置**（在 `%LOCALAPPDATA%\DesktopPet`），
+默认保留，方便重装。
+
+装好后 `Uninstall.exe` 也在安装目录里，把它拷到别处即可脱离注册表卸载。
+
+### 2.3 一键构建
 
 ```bash
 ./build.sh --deploy --run      # Git Bash
@@ -70,7 +89,7 @@ build.bat --deploy --run       # cmd.exe
 只构建：`./build.sh`。清理重建：`./build.sh --clean`。加 `--deploy` 会把 Qt 运行时
 DLL 拷到 exe 旁边，之后双击就能跑。
 
-### 2.3 为什么构建脚本要绕一个 junction
+### 2.4 为什么构建脚本要绕一个 junction
 
 本项目目录名带中文（`桌宠`）。CMake 的自动 moc 步骤（`cmake -E cmake_autogen`）
 是**按 Windows ANSI 代码页**把路径交给 `moc.exe` 的，中文路径会在这一环被重新编码成
@@ -215,6 +234,10 @@ src/
   MappingEngine.*     可选改键的规则匹配与分派
   InputSimulator.*    可选改键的 SendInput 封装
   MappingDialog.*     改键规则编辑界面
+  ForegroundWatcher.* 前台窗口探测（全屏让位用）
+installer/
+  DesktopPet.nsi      NSIS 安装脚本
+package.sh            一条命令出 setup
   MappingRule.*       改键规则数据模型
 ```
 
@@ -289,6 +312,18 @@ Windows 把事件**投递到安装钩子的那个线程**去执行回调。所�
 
 判定逻辑（9 项）跑在 `--selftest` 里；**检测那一半没法单测**，是对着真实全屏应用验的
 （`douyin.exe` 全屏 -> 隐藏、退出全屏 -> 显示、加进 `typingApps` 后 -> 不再隐藏）。
+
+**安装脚本的三个坑（都踩过）。**
+`.nsi` 必须存成 **UTF-8 带 BOM**：NSIS 找不到 BOM 就按 ANSI 读，中文全是非法字节，
+报 `Bad text encoding`。`SetCompressor` 必须写在**任何产生代码的东西之前**——函数定义
+也算，写在后面报 `can't change compressor after data already got compressed`。
+卸载区段里的函数要单独一份 `un.` 前缀的副本，所以函数体用宏生成两份而不是复制，
+免得日后只改了一份。
+
+**静默安装时 MessageBox 会挂住。**
+我装到 E 盘用的是 `/S`，而 NSIS 在静默模式下 MessageBox **照样弹出并等待**。
+所以脚本里每个提问（检测到程序在运行、是否开机自启）都包在 `${IfNot} ${Silent}` 里，
+否则一条 `/S` 命令就变成一个不返回的挂起。
 
 **没有描边，靠明度分离形状。**
 去掉所有黑色轮廓之后，颜色就成了唯一的分隔手段，所以每个形状都必须和它下面的东西
