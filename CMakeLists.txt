@@ -31,6 +31,8 @@ qt_add_executable(DesktopPet
     src/PetRenderer.cpp
     src/PetWindow.h
     src/PetWindow.cpp
+    src/ForegroundWatcher.h
+    src/ForegroundWatcher.cpp
     src/MappingDialog.h
     src/MappingDialog.cpp
 )

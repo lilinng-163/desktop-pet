@@ -1,5 +1,6 @@
 #include "PetWindow.h"
 
+#include "ForegroundWatcher.h"
 #include "InputHook.h"
 #include "MappingDialog.h"
 
@@ -23,6 +24,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRandomGenerator>
+#include <QStringList>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -141,6 +143,14 @@ PetWindow::PetWindow(QWidget *parent)
             say(idleChatter().at(QRandomGenerator::global()->bounded(4)), 2200);
     });
 
+    // The foreground window is polled rather than hooked: there is no cheap
+    // event for "the thing on screen changed", and two Win32 calls twice a
+    // second cost nothing.
+    m_focusTimer = new QTimer(this);
+    m_focusTimer->setInterval(500);
+    connect(m_focusTimer, &QTimer::timeout, this, &PetWindow::pollForeground);
+    m_focusTimer->start();
+
     applyScale();
 
     // First run: the bottom right of the primary screen.
@@ -250,6 +260,17 @@ void PetWindow::loadConfig()
     // Default *off*: the visualiser is the point, the remapper is a bonus.
     m_mappingsOn = root.value(QStringLiteral("mappingsEnabled")).toBool(false);
 
+    m_autoHideFullscreen =
+        root.value(QStringLiteral("autoHideFullscreen")).toBool(true);
+
+    m_typingApps = defaultTypingApps();
+    const QJsonArray apps = root.value(QStringLiteral("typingApps")).toArray();
+    for (const QJsonValue &value : apps) {
+        const QString name = value.toString().trimmed().toLower();
+        if (!name.isEmpty() && !m_typingApps.contains(name))
+            m_typingApps.append(name);
+    }
+
     QList<MappingRule> rules;
     const QJsonArray array = root.value(QStringLiteral("rules")).toArray();
     for (const QJsonValue &value : array) {
@@ -278,6 +299,8 @@ void PetWindow::saveConfig()
     root.insert(QStringLiteral("clickThrough"), m_clickThrough);
     root.insert(QStringLiteral("alwaysOnTop"), m_alwaysOnTop);
     root.insert(QStringLiteral("mappingsEnabled"), m_mappingsOn);
+    root.insert(QStringLiteral("autoHideFullscreen"), m_autoHideFullscreen);
+    root.insert(QStringLiteral("typingApps"), QJsonArray::fromStringList(m_typingApps));
     root.insert(QStringLiteral("posX"), pos().x());
     root.insert(QStringLiteral("posY"), pos().y());
 
@@ -381,7 +404,8 @@ void PetWindow::buildMenu()
     m_actVisible = m_menu->addAction(QStringLiteral("显示桌宠"));
     m_actVisible->setCheckable(true);
     connect(m_actVisible, &QAction::toggled, this, [this](bool on) {
-        setVisible(on);
+        m_userWantsVisible = on;
+        applyVisibility();
         if (on) {
             raise();
             say(QStringLiteral("我回来啦～"), 1500);
@@ -406,6 +430,10 @@ void PetWindow::buildMenu()
     m_actOnTop = m_menu->addAction(QStringLiteral("窗口置顶"));
     m_actOnTop->setCheckable(true);
     connect(m_actOnTop, &QAction::toggled, this, &PetWindow::setAlwaysOnTop);
+
+    m_actAutoHide = m_menu->addAction(QStringLiteral("全屏时自动隐藏（编辑器/终端除外）"));
+    m_actAutoHide->setCheckable(true);
+    connect(m_actAutoHide, &QAction::toggled, this, &PetWindow::setAutoHideFullscreen);
 
     m_actClickThru = m_menu->addAction(QStringLiteral("鼠标穿透（点击不挡住下层窗口）"));
     m_actClickThru->setCheckable(true);
@@ -458,11 +486,13 @@ void PetWindow::syncMenuState()
     const QSignalBlocker b2(m_actClickThru);
     const QSignalBlocker b3(m_actOnTop);
     const QSignalBlocker b4(m_actVisible);
+    const QSignalBlocker b5(m_actAutoHide);
 
     m_actMappings->setChecked(m_mappingsOn);
+    m_actAutoHide->setChecked(m_autoHideFullscreen);
     m_actClickThru->setChecked(m_clickThrough);
     m_actOnTop->setChecked(m_alwaysOnTop);
-    m_actVisible->setChecked(isVisible());
+    m_actVisible->setChecked(m_userWantsVisible);
 }
 
 // ---------------------------------------------------------------------------
@@ -524,6 +554,53 @@ void PetWindow::setAlwaysOnTop(bool on)
         }
     }
     saveConfig();
+}
+
+void PetWindow::setAutoHideFullscreen(bool on)
+{
+    m_autoHideFullscreen = on;
+    m_autoHidden = false;
+    syncMenuState();
+    applyVisibility();
+    saveConfig();
+}
+
+// The one place that decides whether the pet is on screen.  Both the menu's
+// show/hide and the fullscreen watcher feed into it, so neither can stomp on
+// the other's decision.
+void PetWindow::applyVisibility()
+{
+    const bool wanted = m_userWantsVisible && !m_autoHidden;
+    if (isVisible() != wanted)
+        setVisible(wanted);
+}
+
+void PetWindow::pollForeground()
+{
+    if (!m_autoHideFullscreen) {
+        if (m_autoHidden) {
+            m_autoHidden = false;
+            applyVisibility();
+        }
+        return;
+    }
+
+    // Never treat our own window as the thing being looked at.
+    const ForegroundState state = queryForeground();
+    if (!state.processName.isEmpty()
+        && state.processName == QCoreApplication::applicationName().toLower() + QStringLiteral(".exe")) {
+        return;
+    }
+
+    const bool hide = shouldYieldToForeground(state, m_typingApps);
+    if (hide != m_autoHidden) {
+        m_autoHidden = hide;
+        applyVisibility();
+        qInfo("PetWindow: foreground '%s' (%s) fullscreen=%d typing=%d -> %s",
+              qUtf8Printable(state.processName), qUtf8Printable(state.windowClass),
+              int(state.fullscreen), int(state.typing),
+              hide ? "hidden" : "shown");
+    }
 }
 
 void PetWindow::setScalePercent(int percent)
@@ -818,7 +895,8 @@ void PetWindow::closeEvent(QCloseEvent *event)
 {
     // Closing the scene only hides it; the tray icon is the way out.
     if (m_tray && m_tray->isVisible()) {
-        hide();
+        m_userWantsVisible = false;
+        applyVisibility();
         syncMenuState();
         event->ignore();
         return;

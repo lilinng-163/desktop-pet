@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 #include "InputSimulator.h"
+#include "ForegroundWatcher.h"
 #include "MappingEngine.h"
 #include "MappingRule.h"
 #include "PetRenderer.h"
@@ -92,6 +93,7 @@ void writeLine(const QString &line)
 int runSelfTest()
 {
     QStringList report;
+    bool yieldingOk = true;
     report << QStringLiteral("=== DesktopPet selftest ===");
 
     // --- 1. key name tables -------------------------------------------------
@@ -231,6 +233,57 @@ int runSelfTest()
     report << QStringLiteral("rule matching: %1/%2 checks passed")
                   .arg(passed).arg(checks.size());
 
+    // --- 3b. fullscreen yielding -------------------------------------------
+    // The decision half is checked here; the detection half (reading the real
+    // foreground window) cannot be unit-tested and was verified against a live
+    // fullscreen app instead.
+    {
+        const QStringList typing = defaultTypingApps();
+        auto st = [](const char *proc, bool fullscreen, bool typingFocus) {
+            ForegroundState f;
+            f.processName = QString::fromLatin1(proc);
+            f.fullscreen = fullscreen;
+            f.typing = typingFocus;
+            return f;
+        };
+        struct YieldCase { const char *what; ForegroundState state; bool want; };
+        const QList<YieldCase> yieldCases = {
+            {"fullscreen game hides the pet",
+             st("game.exe", true, false), true},
+            {"fullscreen video hides the pet",
+             st("potplayer.exe", true, false), true},
+            {"fullscreen editor stays",
+             st("code.exe", true, false), false},
+            {"fullscreen terminal stays",
+             st("windowsterminal.exe", true, false), false},
+            {"fullscreen vim stays",
+             st("nvim-qt.exe", true, false), false},
+            {"fullscreen window with a focused text box stays",
+             st("unknownapp.exe", true, true), false},
+            {"windowed editor stays",
+             st("code.exe", false, false), false},
+            {"windowed game stays",
+             st("game.exe", false, false), false},
+            {"fullscreen hit-test is case-insensitive on the process name",
+             st("CODE.EXE", true, false), false},
+        };
+
+        int yieldPassed = 0;
+        for (const YieldCase &c : yieldCases) {
+            const bool got = shouldYieldToForeground(c.state, typing);
+            const bool ok = (got == c.want);
+            if (ok)
+                ++yieldPassed;
+            report << QStringLiteral("  %1 %2").arg(ok ? QStringLiteral("[ok]  ")
+                                                        : QStringLiteral("[FAIL]"),
+                                                    QString::fromLatin1(c.what));
+        }
+        report << QStringLiteral("typing-app list: %1 entries").arg(typing.size());
+        report << QStringLiteral("fullscreen yielding: %1/%2 checks passed")
+                      .arg(yieldPassed).arg(yieldCases.size());
+        yieldingOk = (yieldPassed == yieldCases.size());
+    }
+
     // --- 4. SendInput acceptance -------------------------------------------
     // A zero-length move is a real, side-effect-free SendInput call: it tells
     // us whether this process is allowed to synthesise input at all, which is
@@ -271,7 +324,8 @@ int runSelfTest()
     for (const QString &line : report)
         writeLine(line);
 
-    const bool pass = roundTripOk && jsonOk && matchingOk && moved && movedBack && !icon.isNull();
+    const bool pass = roundTripOk && jsonOk && matchingOk && yieldingOk
+                       && moved && movedBack && !icon.isNull();
     writeLine(QStringLiteral("RESULT: %1").arg(pass ? QStringLiteral("PASS") : QStringLiteral("FAIL")));
     return pass ? 0 : 1;
 }

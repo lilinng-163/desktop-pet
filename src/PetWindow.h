@@ -75,17 +75,24 @@ private:
     void onHookStatus(bool installed, const QString &detail);
     void syncMenuState();
 
+    // --- fullscreen yielding -----------------------------------------------
+    void pollForeground();
+    void applyVisibility();
+    void setAutoHideFullscreen(bool on);
+
     MappingEngine m_engine;
     InputHook    *m_hook = nullptr;
 
     QTimer *m_frameTimer = nullptr;
     QTimer *m_blinkTimer = nullptr;
     QTimer *m_moodTimer  = nullptr;
+    QTimer *m_focusTimer = nullptr;
 
     QSystemTrayIcon *m_tray = nullptr;
     QMenu           *m_menu = nullptr;
 
     QAction *m_actMappings  = nullptr;
+    QAction *m_actAutoHide  = nullptr;
     QAction *m_actClickThru = nullptr;
     QAction *m_actOnTop     = nullptr;
     QAction *m_actVisible   = nullptr;
@@ -130,6 +137,14 @@ private:
     bool m_clickThrough = false;
     bool m_alwaysOnTop  = true;
     bool m_mappingsOn   = false; // the remapper is opt-in
+    bool m_autoHideFullscreen = true;
+    QStringList m_typingApps;
+
+    // "The user wants the pet on screen" and "the pet is actually on screen"
+    // are two different things.  Keeping them apart is what stops the
+    // foreground poll from undoing the menu's show/hide toggle.
+    bool m_userWantsVisible = true;
+    bool m_autoHidden       = false;
     bool m_firstRun     = true;
 };
 
