@@ -14,20 +14,18 @@
 namespace pet {
 
 // ---------------------------------------------------------------------------
-// This scene follows the Bongo Cat layout rather than a literal desk:
+// The scene follows the Bongo Cat layout:
 //
 //   * one wide, soft silhouette for the cat -- head and body are a single blob
-//     with no neck, its two ears cut into the top edge as an asymmetric pair
-//     (a small rounded near ear, a big pointed far ear);
-//   * two dot eyes and a tiny "omega" mouth, nothing else on the face.  No
-//     blush, no whiskers, no nose -- at this size every extra mark turns the
-//     face into mush;
-//   * the face is turned to the LEFT, away from the viewer, with the far ear
-//     doing most of the work of telling you which way it is looking;
-//   * a plain desk edge running across the frame, with the cat behind it;
-//   * a compact keyboard rotated in plane down in the lower right, and a mouse
-//     pad over on the left, with one arm draped over the desk edge onto the
-//     mouse.
+//     with the two ears cut into its top edge as an asymmetric pair (a small
+//     pointed near ear, a taller far ear).  The face is turned to the left, and
+//     the only things on it are two dot eyes and a tiny "omega" mouth;
+//   * a desk edge running across the frame, with the cat clipped behind it;
+//   * the keyboard and the mouse pad lying on that desk, both turned to match
+//     it, and the keyboard facing the CAT rather than the viewer -- which is
+//     why its legends read upside down from our side;
+//   * two paws, each on the end of a limb that leaves the cat's body, drawn in
+//     canvas space so the projection can never twist them.
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -36,21 +34,33 @@ namespace {
 // Canvas
 // ---------------------------------------------------------------------------
 
-constexpr qreal kCanvasW = 260.0;
-constexpr qreal kCanvasH = 152.0;
-
-// The desk's back edge, and the boundary between the cat and everything else.
-constexpr qreal kEdgeLx = -4.0;
-constexpr qreal kEdgeLy = 70.0;
-constexpr qreal kEdgeRx = 264.0;
-constexpr qreal kEdgeRy = 106.0;
+constexpr qreal kCanvasW = 270.0;
+constexpr qreal kCanvasH = 168.0;
 
 // ---------------------------------------------------------------------------
-// Keyboard: its own local space, mapped onto a rotated quad.
+// Desk edge
 //
-// The rotation is what the reference does and it is the single biggest reason
-// this reads as a drawn scene instead of a UI panel: an axis-aligned board
-// looks like a spreadsheet, a tilted one looks like an object on a desk.
+// Every other straight edge in the scene -- the keyboard's rows, the pad's
+// sides -- runs at roughly the same shallow angle.  They are all parallel lines
+// on one plane, so if they disagree the objects look like they are sliding off
+// the desk rather than lying on it.
+// ---------------------------------------------------------------------------
+
+constexpr qreal kEdgeLx = -10.0;
+constexpr qreal kEdgeLy = 106.0;
+constexpr qreal kEdgeRx = 280.0;
+constexpr qreal kEdgeRy = 68.0;
+
+// ---------------------------------------------------------------------------
+// Keyboard
+//
+// Board space is the flat, top-down layout the key table describes: the origin
+// is the corner by the Esc key as the *typist* sees it.
+//
+// The destination quad is passed in the order  near-right, near-left, far-left,
+// far-right, which is a 180 degree turn from how a keyboard is normally drawn.
+// That turn is the whole point: the cat is the typist, we are sitting opposite
+// it, so we see the board the way the cat sees it -- backwards.
 // ---------------------------------------------------------------------------
 
 constexpr qreal kKeyPitch = 8.1;
@@ -65,9 +75,9 @@ QTransform boardTransform()
     static const QTransform transform = [] {
         const QPolygonF src{QPointF(0.0, 0.0), QPointF(kBoardW, 0.0),
                             QPointF(kBoardW, kBoardH), QPointF(0.0, kBoardH)};
-        // Top edge shorter than the bottom one: the far side is further away.
-        const QPolygonF dst{QPointF(112.0, 88.0), QPointF(252.0, 58.0),
-                            QPointF(258.0, 106.0), QPointF(106.0, 140.0)};
+        //  near-right        near-left          far-left           far-right
+        const QPolygonF dst{QPointF(258.0, 138.0), QPointF(104.0, 158.0),
+                            QPointF(112.0, 110.0), QPointF(248.0, 92.0)};
         QTransform t;
         QTransform::quadToQuad(src, dst, t);
         return t;
@@ -76,7 +86,7 @@ QTransform boardTransform()
 }
 
 // ---------------------------------------------------------------------------
-// Mouse pad: same idea, a separate quad off to the left.
+// Mouse pad
 // ---------------------------------------------------------------------------
 
 constexpr qreal kPadW = 90.0;
@@ -92,8 +102,8 @@ QTransform padTransform()
     static const QTransform transform = [] {
         const QPolygonF src{QPointF(0.0, 0.0), QPointF(kPadW, 0.0),
                             QPointF(kPadW, kPadH), QPointF(0.0, kPadH)};
-        const QPolygonF dst{QPointF(12.0, 86.0), QPointF(102.0, 74.0),
-                            QPointF(112.0, 116.0), QPointF(22.0, 128.0)};
+        const QPolygonF dst{QPointF(100.0, 114.0), QPointF(22.0, 124.0),
+                            QPointF(10.0, 164.0), QPointF(108.0, 151.0)};
         QTransform t;
         QTransform::quadToQuad(src, dst, t);
         return t;
@@ -105,14 +115,17 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
-// The blob is the whole cat, not just a head: the dome in the middle is the
-// head, and the mass flowing off to either side is the shoulders and the far
-// paw.  Reading it as one head is what produced the earlier bat-shaped mistake.
-constexpr qreal kCatCx = 133.0;   // centre of the *face*
-constexpr qreal kCatCy = 66.0;
-constexpr qreal kCatTop = 30.0;   // where the head's dome tops out
+constexpr qreal kCatCx = 128.0;  // centre of the *face*
+constexpr qreal kCatCy = 64.0;
 
-constexpr qreal kEyeR = 3.7;
+constexpr qreal kEyeR = 3.5;
+
+// Where the limbs leave the body.  These sit just *above* the desk edge on
+// purpose: the clipped body paints over the top few units of each limb, so the
+// limb looks like it comes up from behind the desk edge and continues out of
+// the cat, rather than hanging off the underside of a blob.
+const QPointF kShoulderKey(150.0, 82.0);
+const QPointF kShoulderMouse(92.0, 90.0);
 
 // One closed outline.  The ears are cut into the top edge rather than stuck on
 // as separate triangles -- that is what makes it read as the character instead
@@ -120,23 +133,20 @@ constexpr qreal kEyeR = 3.7;
 QPainterPath catBodyPath()
 {
     QPainterPath p;
-    p.moveTo(52.0, 98.0);
+    p.moveTo(68.0, 110.0);
 
-    // Left shoulder rising into the head.
-    p.cubicTo(48.0, 62.0, 78.0, 38.0, 104.0, 32.0);
-    // Near ear: a small triangle.  Round joins on the pen keep it soft, the
-    // way the character is drawn, without turning it into a hump.
-    p.lineTo(116.0, 14.0);
-    p.lineTo(127.0, 30.0);
-    // The saddle between the ears.
-    p.cubicTo(135.0, 32.0, 143.0, 31.0, 149.0, 24.0);
-    // Far ear: taller, and the point that says "seen from the side".
-    p.lineTo(163.0, 7.0);
-    p.lineTo(177.0, 27.0);
-    // Right flank, back down and out.
-    p.cubicTo(200.0, 34.0, 220.0, 60.0, 214.0, 98.0);
-    // The bottom is hidden behind the desk edge; only its rough shape matters.
-    p.cubicTo(210.0, 128.0, 56.0, 128.0, 52.0, 98.0);
+    p.cubicTo(64.0, 64.0, 88.0, 40.0, 110.0, 34.0);
+    p.lineTo(121.0, 18.0);   // near ear
+    p.lineTo(131.0, 33.0);
+    p.cubicTo(138.0, 35.0, 145.0, 34.0, 150.0, 28.0);
+    p.lineTo(163.0, 12.0);   // far ear
+    p.lineTo(176.0, 30.0);
+    p.cubicTo(196.0, 36.0, 214.0, 60.0, 210.0, 110.0);
+    // The bottom must stay entirely *below* the desk edge, otherwise the
+    // outline curves back up into view and the cat looks like it is hovering
+    // above its own reflection.  The clip does the cutting; this just has to
+    // get out of its way.
+    p.cubicTo(206.0, 140.0, 72.0, 140.0, 68.0, 110.0);
     p.closeSubpath();
     return p;
 }
@@ -157,10 +167,8 @@ struct Palette {
     QColor body;
     QColor bodyEdge;
     QColor eye;
-    QColor mouth;
 
     QColor plate;
-    QColor plateEdge;
     QColor cap;
     QColor capWall;
     QColor capPressed;
@@ -170,14 +178,13 @@ struct Palette {
     QColor legendPressed;
     QColor pad;
     QColor padStitch;
+    QColor ink;      // outlines and the desk edge
 
     explicit Palette(const QColor &base)
         : body(base)
         , bodyEdge(shade(base, -122))
         , eye(QColor(0x2B, 0x2B, 0x2B))
-        , mouth(QColor(0x2B, 0x2B, 0x2B))
         , plate(QColor(0xE8, 0xE9, 0xEE))
-        , plateEdge(QColor(0x2B, 0x2B, 0x2B))
         , cap(QColor(0xFA, 0xFA, 0xFC))
         , capWall(QColor(0xC9, 0xCB, 0xD4))
         , capPressed(base)
@@ -187,13 +194,10 @@ struct Palette {
         , legendPressed(shade(base, -130))
         , pad(QColor(0xB9, 0xBB, 0xC3))
         , padStitch(QColor(0x93, 0x95, 0x9E))
+        , ink(QColor(0x2B, 0x2B, 0x2B))
     {
     }
 };
-
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
 
 // Draws `face` with a faked extrusion of `depth` towards the viewer, which in
 // the local spaces used here is +y.
@@ -211,13 +215,9 @@ void drawExtruded(QPainter &p, const QPainterPath &face, qreal depth,
     p.drawPath(face);
 }
 
-} // namespace
-
 // ---------------------------------------------------------------------------
 // Keyboard geometry lookups (board space)
 // ---------------------------------------------------------------------------
-
-namespace {
 
 QRectF capRect(const KeyCap &cap)
 {
@@ -239,15 +239,19 @@ const QHash<quint32, QPointF> &keyCentreMap()
     return map;
 }
 
+} // namespace
+
 // ---------------------------------------------------------------------------
 // Keyboard
 // ---------------------------------------------------------------------------
+
+namespace {
 
 void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
 {
     QPainterPath plate;
     plate.addRoundedRect(QRectF(-1.7, -1.7, kBoardW + 3.4, kBoardH + 3.4), 3.0, 3.0);
-    drawExtruded(p, plate, 3.0, pal.plate, pal.plateEdge, pal.plateEdge, 1.2);
+    drawExtruded(p, plate, 3.0, pal.plate, pal.capWall, pal.ink, 1.2);
 
     QFont font;
     font.setBold(true);
@@ -256,8 +260,6 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
         const QRectF r = capRect(cap);
         const bool down = (cap.vk != 0) && f.pressedKeys.contains(cap.vk);
 
-        // A depressed cap sinks: its face drops by the full depth and its front
-        // wall vanishes, so it ends up flush with the chassis.
         const QRectF face = down ? r.translated(0.0, kKeyDepth) : r;
         const qreal depth = down ? 0.0 : kKeyDepth;
 
@@ -301,11 +303,10 @@ void drawMousePad(QPainter &p, const Palette &pal)
 {
     QPainterPath face;
     face.addRoundedRect(QRectF(0.0, 0.0, kPadW, kPadH), 5.0, 5.0);
-    drawExtruded(p, face, 2.6, pal.pad, pal.padStitch, pal.plateEdge, 1.1);
+    drawExtruded(p, face, 2.6, pal.pad, pal.padStitch, pal.ink, 1.1);
 
-    QColor stitch = pal.padStitch;
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(stitch, 0.9, Qt::DotLine));
+    p.setPen(QPen(pal.padStitch, 0.9, Qt::DotLine));
     p.drawRoundedRect(QRectF(0.0, 0.0, kPadW, kPadH).adjusted(3.0, 3.0, -3.0, -3.0),
                       3.2, 3.2);
 }
@@ -313,12 +314,9 @@ void drawMousePad(QPainter &p, const Palette &pal)
 QPainterPath mouseBodyPath(const QPointF &c)
 {
     const QRectF r(c.x() - kMouseW / 2.0, c.y() - kMouseH / 2.0, kMouseW, kMouseH);
-    const qreal topR = r.width() * 0.5; // fully domed at the top
+    const qreal topR = r.width() * 0.5;
     const qreal botR = r.width() * 0.36;
 
-    // Built from explicit arcs rather than hand-placed cubics: getting the
-    // control points wrong by a few units turns the silhouette into a circle,
-    // which is exactly what a mouse must not look like.
     QPainterPath path;
     path.moveTo(r.left(), r.top() + topR);
     path.arcTo(QRectF(r.left(), r.top(), r.width(), topR * 2.0), 180.0, -180.0);
@@ -337,10 +335,8 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     const QPainterPath body = mouseBodyPath(at);
     const QRectF box = body.boundingRect();
 
-    drawExtruded(p, body, kMouseDepth, pal.cap, pal.capWall, pal.plateEdge, 1.0);
+    drawExtruded(p, body, kMouseDepth, pal.cap, pal.capWall, pal.ink, 1.0);
 
-    // Two separate button caps with the wheel in the gap: a single split line
-    // reads as a keyhole the moment the paw covers part of it.
     const qreal wheelHalfW = 2.1;
     const qreal buttonH = kMouseH * 0.44;
     const qreal cx = box.center().x();
@@ -361,43 +357,36 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
         p.drawRect(rightCap);
     p.restore();
 
-    p.setPen(QPen(pal.plateEdge, 0.8));
+    p.setPen(QPen(pal.ink, 0.8));
     p.setBrush(Qt::NoBrush);
     p.drawRect(leftCap);
     p.drawRect(rightCap);
 
     const QRectF wheel(cx - wheelHalfW, box.top() + 2.6, wheelHalfW * 2.0, 7.6);
-    p.setPen(QPen(pal.plateEdge, 0.8));
+    p.setPen(QPen(pal.ink, 0.8));
     p.setBrush(f.mouseButtons[MBtnMiddle] ? pal.capPressed : pal.capWall);
     p.drawRoundedRect(wheel, 1.6, 1.6);
 
-    p.setPen(QPen(pal.plateEdge, 1.0));
+    p.setPen(QPen(pal.ink, 1.0));
     p.setBrush(Qt::NoBrush);
     p.drawPath(body);
 }
 
 // ---------------------------------------------------------------------------
-// The cat
+// Cat
 // ---------------------------------------------------------------------------
 
-void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
+void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 {
-    const qreal bob = f.breath * 0.9;
     const QPainterPath body = catBodyPath();
-
-    p.save();
-    p.translate(0.0, bob);
 
     p.setPen(QPen(pal.bodyEdge, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(pal.body);
     p.drawPath(body);
 
-    // --- face -------------------------------------------------------------
-    // Turned to the left: the eyes sit left of centre on the blob and the far
-    // ear (drawn into the silhouette) confirms which way the head is facing.
     const qreal eyeY = kCatCy - 6.0;
-    const qreal eyeLx = kCatCx - 17.0;
-    const qreal eyeRx = kCatCx + 17.0;
+    const qreal eyeLx = kCatCx - 15.0;
+    const qreal eyeRx = kCatCx + 15.0;
 
     const bool happy = (f.mood == Mood::Happy);
     const bool wide = (f.mood == Mood::Surprised || f.mood == Mood::Drag);
@@ -406,7 +395,6 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
     p.setBrush(pal.eye);
 
     if (happy) {
-        // Content: the eyes close into two little arcs.
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(pal.eye, 2.4, Qt::SolidLine, Qt::RoundCap));
         for (qreal ex : {eyeLx, eyeRx}) {
@@ -416,13 +404,10 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
             p.drawPath(arc);
         }
     } else {
-        const qreal r = kEyeR * (wide ? 1.35 : 1.0)
-                        * (1.0 - f.blink * 0.85);
+        const qreal r = kEyeR * (wide ? 1.35 : 1.0) * (1.0 - f.blink * 0.85);
         for (qreal ex : {eyeLx, eyeRx})
             p.drawEllipse(QPointF(ex, eyeY), r, qMax(0.6, r));
 
-        // A single catchlight each, nudged by the real cursor so the cat still
-        // feels like it is watching rather than staring through you.
         p.setBrush(QColor(0xFF, 0xFF, 0xFF, 235));
         const qreal hr = qMax(0.5, r * 0.34);
         p.drawEllipse(QPointF(eyeLx - r * 0.22 + f.gaze.x() * r * 0.35,
@@ -431,14 +416,12 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
                               eyeY - r * 0.30 + f.gaze.y() * r * 0.35), hr, hr);
     }
 
-    // --- mouth ------------------------------------------------------------
-    // The little "omega" that stands in for the whole muzzle.
-    // The mouth sits just left of the midpoint between the eyes, which is the
-    // whole trick to making the face look turned rather than symmetrical.
+    // The mouth sits just left of the midpoint between the eyes; that offset is
+    // the whole trick to making the face look turned rather than symmetrical.
     const qreal mx = kCatCx - 4.0;
     const qreal my = kCatCy + 10.0;
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(pal.mouth, 2.0, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(pal.eye, 2.0, Qt::SolidLine, Qt::RoundCap));
 
     if (happy) {
         QPainterPath smile;
@@ -454,54 +437,111 @@ void drawCat(QPainter &p, const PetFrame &f, const Palette &pal)
         w.cubicTo(mx + 1.1, my + 3.2, mx + 2.8, my + 3.2, mx + 4.2, my - 0.5);
         p.drawPath(w);
     }
-
-    p.restore();
 }
 
-// The arm draped over the desk edge onto the mouse.  Drawn in canvas space
-// because it spans two coordinate systems: it starts on the cat and ends on
-// the pad.
-void drawArm(QPainter &p, const QPointF &from, const QPointF &to, qreal thickness,
-             const Palette &pal)
+// ---------------------------------------------------------------------------
+// Limbs and paws
+//
+// Both are drawn in canvas space.  Drawing them inside the projected spaces
+// turned them into skewed ellipses and S-bent tubes, which is exactly the
+// "twisted hands" that a projected paw is always going to look like.
+// ---------------------------------------------------------------------------
+
+// A limb that tapers from the shoulder down to the paw.  Uniform-width tubes
+// with round caps read as tentacles at this scale; the taper is what makes it
+// look like a limb.
+void drawLimb(QPainter &p, const QPointF &from, const QPointF &to,
+              qreal wFrom, qreal wTo, const Palette &pal)
 {
-    QPainterPath arm;
-    arm.moveTo(from);
-    arm.cubicTo(QPointF(from.x() - 10.0, from.y() + 22.0),
-                QPointF(to.x() + 12.0, to.y() - 26.0), to);
+    const QPointF d = to - from;
+    const qreal len = std::hypot(d.x(), d.y());
+    if (len < 1.0)
+        return;
 
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(pal.bodyEdge, thickness + 3.0, Qt::SolidLine, Qt::RoundCap));
-    p.drawPath(arm);
-    p.setPen(QPen(pal.body, thickness, Qt::SolidLine, Qt::RoundCap));
-    p.drawPath(arm);
+    // One gentle bow outwards, so the limb is not a straight stick.
+    const QPointF n(-d.y() / len, d.x() / len);
+    QPainterPath centre;
+    centre.moveTo(from);
+    centre.quadTo(from + d * 0.5 + n * (len * 0.10), to);
+
+    // Walk the centreline, offsetting by a linearly interpolated half-width.
+    QVector<QPointF> edge;
+    constexpr int kSteps = 14;
+    for (int i = 0; i <= kSteps; ++i) {
+        const qreal t = qreal(i) / kSteps;
+        const QPointF c = centre.pointAtPercent(t);
+        const qreal half = (wFrom + (wTo - wFrom) * t) * 0.5;
+
+        const QPointF a = centre.pointAtPercent(qMax(0.0, t - 0.02));
+        const QPointF b = centre.pointAtPercent(qMin(1.0, t + 0.02));
+        const QPointF dd = b - a;
+        const qreal dl = std::hypot(dd.x(), dd.y());
+        const QPointF nn = dl > 0.001 ? QPointF(-dd.y() / dl, dd.x() / dl) : n;
+        edge.append(c + nn * half);
+    }
+    for (int i = kSteps; i >= 0; --i) {
+        const qreal t = qreal(i) / kSteps;
+        const QPointF c = centre.pointAtPercent(t);
+        const qreal half = (wFrom + (wTo - wFrom) * t) * 0.5;
+
+        const QPointF a = centre.pointAtPercent(qMax(0.0, t - 0.02));
+        const QPointF b = centre.pointAtPercent(qMin(1.0, t + 0.02));
+        const QPointF dd = b - a;
+        const qreal dl = std::hypot(dd.x(), dd.y());
+        const QPointF nn = dl > 0.001 ? QPointF(-dd.y() / dl, dd.x() / dl) : n;
+        edge.append(c - nn * half);
+    }
+
+    QPainterPath path;
+    path.moveTo(edge.first());
+    for (int i = 1; i < edge.size(); ++i)
+        path.lineTo(edge.at(i));
+    path.closeSubpath();
+
+    p.setPen(QPen(pal.bodyEdge, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(pal.body);
+    p.drawPath(path);
 }
 
-// ---------------------------------------------------------------------------
-// Paws
-// ---------------------------------------------------------------------------
+// A paw: a rounded pad with three toes along the leading edge.
+QPainterPath pawPath(const QPointF &c, qreal w, qreal h)
+{
+    const qreal hw = w * 0.5;
+    const qreal hh = h * 0.5;
+
+    QPainterPath p;
+    p.moveTo(c.x() - hw, c.y() - hh * 0.10);
+    // One smooth dome over the back of the paw.
+    p.cubicTo(c.x() - hw * 0.92, c.y() - hh * 1.30,
+              c.x() + hw * 0.92, c.y() - hh * 1.30,
+              c.x() + hw, c.y() - hh * 0.10);
+    p.lineTo(c.x() + hw, c.y() + hh * 0.30);
+
+    // Three toes along the bottom, walked right to left.
+    const qreal tw = w / 3.0;
+    for (int i = 2; i >= 0; --i) {
+        const qreal x1 = c.x() - hw + tw * (i + 1);
+        const qreal x0 = c.x() - hw + tw * i;
+        p.cubicTo(QPointF(x1 - tw * 0.22, c.y() + hh * 1.00),
+                  QPointF(x0 + tw * 0.22, c.y() + hh * 1.00),
+                  QPointF(x0, c.y() + hh * 0.30));
+    }
+    p.closeSubpath();
+    return p;
+}
 
 void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
              qreal scale = 1.0)
 {
-    const QPointF at(c.x(), c.y() + press * 1.3 * scale);
-    const qreal rx = (4.9 + press * 0.5) * scale;
-    const qreal ry = (5.0 - press * 1.1) * scale;
+    // Pressing squashes the paw and drops it a touch, which is what sells the
+    // "hit the key" motion at this size.
+    const QPointF at(c.x(), c.y() + press * 1.6 * scale);
+    const qreal w = 11.5 * scale * (1.0 + press * 0.06);
+    const qreal h = 12.5 * scale * (1.0 - press * 0.22);
 
-    p.setPen(QPen(pal.bodyEdge, 1.8));
+    p.setPen(QPen(pal.bodyEdge, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(pal.body);
-    p.drawEllipse(at, rx, ry);
-
-    QColor crease = pal.bodyEdge;
-    crease.setAlpha(120);
-    p.setPen(QPen(crease, 0.9, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(QPointF(at.x() - 1.5 * scale, at.y() - ry + 0.8 * scale),
-               QPointF(at.x() - 1.5 * scale, at.y() + 0.2 * scale));
-    p.drawLine(QPointF(at.x() + 1.5 * scale, at.y() - ry + 0.8 * scale),
-               QPointF(at.x() + 1.5 * scale, at.y() + 0.2 * scale));
-
-    p.setPen(QPen(pal.bodyEdge, 1.8));
-    p.setBrush(Qt::NoBrush);
-    p.drawEllipse(at, rx, ry);
+    p.drawPath(pawPath(at, w, h));
 }
 
 // ---------------------------------------------------------------------------
@@ -600,10 +640,34 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
 
     const Palette pal(frame.body);
 
-    // 1. The cat first, clipped to the region above the desk edge.  The clip
-    //    is what actually cuts its lower half off -- without it the body shows
-    //    through the gaps between the pad and the keyboard.
+    // --- 1. desk edge ------------------------------------------------------
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(pal.ink, 3.0, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(QPointF(kEdgeLx, kEdgeLy), QPointF(kEdgeRx, kEdgeRy));
+
+    // --- 2. hardware on the desk ------------------------------------------
+    painter.save();
+    painter.setWorldTransform(padTransform(), true);
+    drawMousePad(painter, pal);
+    drawMouse(painter, frame, pal, frame.mousePos);
+    painter.restore();
+
+    painter.save();
+    painter.setWorldTransform(boardTransform(), true);
+    drawKeyboard(painter, frame, pal);
+    painter.restore();
+
+    // --- 3. where the paws land, in canvas space ---------------------------
+    const QPointF keyPawAt = boardTransform().map(frame.leftPaw);
+    const QPointF mousePawAt = padTransform().map(frame.mousePos);
+
+    // --- 4. limbs, then the cat over their shoulders -----------------------
+    drawLimb(painter, kShoulderKey, keyPawAt + QPointF(0.0, -3.0), 13.0, 8.5, pal);
+    drawLimb(painter, kShoulderMouse, mousePawAt + QPointF(0.0, -3.0), 13.0, 8.5, pal);
+
     {
+        // Clipped to above the desk edge: without this the body shows through
+        // the gaps between the pad and the keyboard.
         QPainterPath above;
         above.moveTo(kEdgeLx, kEdgeLy - 600.0);
         above.lineTo(kEdgeRx, kEdgeRy - 600.0);
@@ -613,41 +677,13 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
 
         painter.save();
         painter.setClipPath(above);
-        drawCat(painter, frame, pal);
+        drawCatBody(painter, frame, pal);
         painter.restore();
     }
 
-    // 2. The desk edge, drawn across everything behind it.
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(pal.plateEdge, 2.6, Qt::SolidLine, Qt::RoundCap));
-    painter.drawLine(QPointF(kEdgeLx, kEdgeLy), QPointF(kEdgeRx, kEdgeRy));
-
-    // 3. The mouse pad and its mouse.
-    painter.save();
-    painter.setWorldTransform(padTransform(), true);
-    drawMousePad(painter, pal);
-    drawMouse(painter, frame, pal, frame.mousePos);
-    painter.restore();
-
-    // Where the mouse's paw ends up, in canvas space.
-    const QPointF mousePawCanvas = padTransform().map(frame.mousePos);
-
-    // 4. The arm comes over the edge, then the paw lands on the mouse.  Split
-    //    this way because the arm belongs to the cat and the paw to the pad.
-    drawArm(painter, QPointF(62.0, 80.0),
-            mousePawCanvas + QPointF(0.0, -2.0), 5.0, pal);
-
-    painter.save();
-    painter.setWorldTransform(padTransform(), true);
-    drawPaw(painter, frame.mousePos + QPointF(0.0, 2.0), frame.rightPawPress, pal, 1.4);
-    painter.restore();
-
-    // 5. The keyboard, last of the hardware so it can overlap the pad's corner.
-    painter.save();
-    painter.setWorldTransform(boardTransform(), true);
-    drawKeyboard(painter, frame, pal);
-    drawPaw(painter, frame.leftPaw, frame.leftPawPress, pal);
-    painter.restore();
+    // --- 5. paws on top of everything --------------------------------------
+    drawPaw(painter, keyPawAt, frame.leftPawPress, pal);
+    drawPaw(painter, mousePawAt, frame.rightPawPress, pal, 1.15);
 
     if (frame.bubbleOpacity > 0.01 && !frame.bubble.isEmpty())
         drawBubble(painter, frame);
@@ -674,12 +710,10 @@ QIcon PetRenderer::makeIcon(int size)
         render(p, canvas.size(), frame);
     }
 
-    // render() letterboxes the canvas into a square, so the cat's head has to
-    // be mapped through the same transform.
     const qreal scale = big / kCanvasW;
     const qreal offsetY = (big - kCanvasH * scale) / 2.0;
-    const QRectF headRect(30.0 * scale, offsetY + 2.0 * scale,
-                          132.0 * scale, 132.0 * scale);
+    const QRectF headRect(72.0 * scale, offsetY + 0.0 * scale,
+                          128.0 * scale, 128.0 * scale);
 
     const QPixmap cropped = canvas.copy(headRect.toRect());
     return QIcon(cropped.scaled(size, size, Qt::KeepAspectRatio,
