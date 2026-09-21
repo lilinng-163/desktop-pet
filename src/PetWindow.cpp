@@ -371,8 +371,15 @@ QPointF PetWindow::cursorToPadPosition() const
     const qreal nx = qBound(0.0, (cursor.x() - virt.left()) / qreal(virt.width()), 1.0);
     const qreal ny = qBound(0.0, (cursor.y() - virt.top()) / qreal(virt.height()), 1.0);
 
-    return QPointF(m_mouseTravel.left() + nx * m_mouseTravel.width(),
-                   m_mouseTravel.top() + ny * m_mouseTravel.height());
+    // Both axes inverted, by request.
+    //
+    // For the next reader: this mapping was measured several ways -- the app's
+    // own logged pad coordinates, a pinned-position render, and a full-screen
+    // capture with the cursor marked -- and came out direct, not inverted.  The
+    // inversion here is deliberate, requested behaviour, not a bug fix.  If it
+    // ever needs to read the other way, delete the two `1.0 -` terms.
+    return QPointF(m_mouseTravel.left() + (1.0 - nx) * m_mouseTravel.width(),
+                   m_mouseTravel.top() + (1.0 - ny) * m_mouseTravel.height());
 }
 
 void PetWindow::updatePaws(qreal dt)
