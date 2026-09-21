@@ -46,7 +46,14 @@ constexpr qint64 kBlinkDurationMs = 150;
 
 // Config schema.  Version 1 was the walking desktop-pet build whose window had
 // a completely different shape, so its saved position has to be discarded.
-constexpr int kConfigVersion = 2;
+// Version 3 changed the shipped defaults (small, bottom right), and a config
+// written before that still carries the old 100% size and a centred position --
+// which would quietly override the new defaults and make the change invisible.
+constexpr int kConfigVersion = 3;
+
+// Shipped defaults for a fresh install.
+constexpr int kDefaultScalePercent = 70;
+constexpr int kDefaultMarginRight = 24;
 
 // How quickly things chase their targets, per second.  Higher is snappier.
 constexpr qreal kLeftPawEase = 22.0;  // the paw must land on the key promptly
@@ -136,14 +143,17 @@ PetWindow::PetWindow(QWidget *parent)
 
     applyScale();
 
-    // First run: sit along the bottom of the primary screen, roughly centred,
-    // which is where a stream overlay belongs.
+    // First run: the bottom right of the primary screen.
     if (m_firstRun) {
         if (QScreen *screen = QGuiApplication::primaryScreen()) {
             const QRect avail = screen->availableGeometry();
             const QRect full  = screen->geometry();
 
-            const int x = avail.left() + (avail.width() - width()) / 2;
+            // Slightly below the *available* area lines the cat's feet up with
+            // the top of the taskbar; with an auto-hidden taskbar the available
+            // area is the whole screen, so clamp to the physical screen or the
+            // feet hang off the bottom.
+            const int x = qMax(full.left(), avail.right() - width() - kDefaultMarginRight);
             const int y = qMin(avail.bottom() - height() + 10, full.bottom() - height() + 1);
             move(x, y);
         }
@@ -222,9 +232,17 @@ void PetWindow::loadConfig()
     const QJsonObject root = doc.object();
     const int version = root.value(QStringLiteral("version")).toInt(1);
 
-    m_scalePercent = root.value(QStringLiteral("scalePercent")).toInt(100);
-    if (m_scalePercent < 50 || m_scalePercent > 200)
-        m_scalePercent = 100;
+    // Only a config written by this build gets to dictate size and position;
+    // anything older falls through to the current defaults.
+    const bool currentSchema = (version >= kConfigVersion);
+
+    if (currentSchema) {
+        m_scalePercent = root.value(QStringLiteral("scalePercent")).toInt(kDefaultScalePercent);
+        if (m_scalePercent < 50 || m_scalePercent > 200)
+            m_scalePercent = kDefaultScalePercent;
+    } else {
+        m_scalePercent = kDefaultScalePercent;
+    }
 
     m_clickThrough = root.value(QStringLiteral("clickThrough")).toBool(false);
     m_alwaysOnTop  = root.value(QStringLiteral("alwaysOnTop")).toBool(true);
@@ -240,7 +258,7 @@ void PetWindow::loadConfig()
     }
     m_engine.setRules(rules.isEmpty() ? defaultRules() : rules);
 
-    if (version >= kConfigVersion) {
+    if (currentSchema) {
         const QJsonValue px = root.value(QStringLiteral("posX"));
         const QJsonValue py = root.value(QStringLiteral("posY"));
         if (px.isDouble() && py.isDouble()) {
@@ -248,8 +266,8 @@ void PetWindow::loadConfig()
             m_firstRun = false;
         }
     }
-    // Older configs keep their rules but lose their position: the window's
-    // shape changed, so the old coordinates would put it somewhere arbitrary.
+    // Older configs keep their rules and their toggles but lose their size and
+    // position, and fall through to the first-run defaults.
 }
 
 void PetWindow::saveConfig()

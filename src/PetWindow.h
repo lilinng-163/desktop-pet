@@ -126,7 +126,7 @@ private:
     qint64  m_bubbleHold  = 1200;
 
     // --- persisted settings ------------------------------------------------
-    int  m_scalePercent = 100;
+    int  m_scalePercent = 70;
     bool m_clickThrough = false;
     bool m_alwaysOnTop  = true;
     bool m_mappingsOn   = false; // the remapper is opt-in
