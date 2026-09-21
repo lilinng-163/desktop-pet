@@ -388,21 +388,30 @@ void drawMousePad(QPainter &p, const Palette &pal)
                       3.2, 3.2);
 }
 
+// The dome and the buttons are the *front* of a mouse, and the front faces away
+// from whoever is using it -- and the user here is the cat, sitting on the far
+// side of the desk.  So the button end has to be the one nearest us, not the
+// one nearest the cat.  Drawing it the other way round put the mouse's back to
+// the viewer.
 QPainterPath mouseBodyPath(const QPointF &c)
 {
     const QRectF r(c.x() - kMouseW / 2.0, c.y() - kMouseH / 2.0, kMouseW, kMouseH);
-    const qreal topR = r.width() * 0.5;
-    const qreal botR = r.width() * 0.36;
+    const qreal x0 = r.left();
+    const qreal x1 = r.right();
+    const qreal y0 = r.top();     // the palm end, towards the cat
+    const qreal y1 = r.bottom();  // the button end, towards us
+    const qreal rb = r.width() * 0.36; // smaller radius at the palm end
+    const qreal rf = r.width() * 0.50; // fully domed at the front
 
     QPainterPath path;
-    path.moveTo(r.left(), r.top() + topR);
-    path.arcTo(QRectF(r.left(), r.top(), r.width(), topR * 2.0), 180.0, -180.0);
-    path.lineTo(r.right(), r.bottom() - botR);
-    path.arcTo(QRectF(r.right() - botR * 2.0, r.bottom() - botR * 2.0, botR * 2.0, botR * 2.0),
-               0.0, -90.0);
-    path.lineTo(r.left() + botR, r.bottom());
-    path.arcTo(QRectF(r.left(), r.bottom() - botR * 2.0, botR * 2.0, botR * 2.0),
-               270.0, -90.0);
+    path.moveTo(x0, y0 + rb);
+    path.arcTo(QRectF(x0, y0, rb * 2.0, rb * 2.0), 180.0, -90.0);
+    path.lineTo(x1 - rb, y0);
+    path.arcTo(QRectF(x1 - rb * 2.0, y0, rb * 2.0, rb * 2.0), 90.0, -90.0);
+    path.lineTo(x1, y1 - rf);
+    path.arcTo(QRectF(x1 - rf * 2.0, y1 - rf * 2.0, rf * 2.0, rf * 2.0), 0.0, -90.0);
+    path.lineTo(x0 + rf, y1);
+    path.arcTo(QRectF(x0, y1 - rf * 2.0, rf * 2.0, rf * 2.0), 270.0, -90.0);
     path.closeSubpath();
     return path;
 }
@@ -418,8 +427,10 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     const qreal buttonH = kMouseH * 0.44;
     const qreal cx = box.center().x();
 
-    const QRectF leftCap(box.left(), box.top(), cx - wheelHalfW - box.left(), buttonH);
-    const QRectF rightCap(cx + wheelHalfW, box.top(), box.right() - cx - wheelHalfW, buttonH);
+    const QRectF leftCap(box.left(), box.bottom() - buttonH,
+                         cx - wheelHalfW - box.left(), buttonH);
+    const QRectF rightCap(cx + wheelHalfW, box.bottom() - buttonH,
+                          box.right() - cx - wheelHalfW, buttonH);
 
     p.save();
     p.setClipPath(body);
@@ -439,7 +450,7 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     p.drawRect(leftCap);
     p.drawRect(rightCap);
 
-    const QRectF wheel(cx - wheelHalfW, box.top() + 2.6, wheelHalfW * 2.0, 7.6);
+    const QRectF wheel(cx - wheelHalfW, box.bottom() - buttonH + 2.6, wheelHalfW * 2.0, 7.6);
     p.setPen(Qt::NoPen);
     p.setBrush(f.mouseButtons[MBtnMiddle] ? pal.capPress : pal.capWall);
     p.drawRoundedRect(wheel, 1.6, 1.6);

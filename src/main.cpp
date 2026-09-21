@@ -386,7 +386,7 @@ int runSelfTest()
 // and paw states can be inspected at all, since the live hook deliberately
 // ignores the synthesised events a test would have to use to drive it.
 static int renderToFile(const QString &path, const QString &keys, const QString &buttons,
-                        const QString &bg)
+                        const QString &bg, const QString &mouseNx)
 {
     const int factor = 3;
     const QSize canvas = PetRenderer::canvasUnits();
@@ -435,9 +435,18 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
         frame.rightPawPress = 1.0;
     }
 
-    // Nudge the mouse off-centre so a still render still shows that it tracks
-    // the pointer, rather than sitting dead centre on the pad.
-    if (!btnNames.isEmpty()) {
+    // --mouse nx,ny pins the pointer to a normalised spot on its travel range,
+    // which is how the pad mapping gets checked without a live cursor.
+    if (!mouseNx.isEmpty()) {
+        const QStringList parts = mouseNx.split(QLatin1Char(','));
+        if (parts.size() == 2) {
+            const QRectF travel = PetRenderer::mouseTravelRect();
+            frame.mousePos = QPointF(travel.left() + parts.at(0).toDouble() * travel.width(),
+                                     travel.top() + parts.at(1).toDouble() * travel.height());
+        }
+    } else if (!btnNames.isEmpty()) {
+        // Otherwise a still render with a button held still shows the mouse off
+        // centre, rather than sitting dead centre on the pad.
         const QRectF travel = PetRenderer::mouseTravelRect();
         frame.mousePos = QPointF(travel.left() + travel.width() * 0.34,
                                  travel.top() + travel.height() * 0.30);
@@ -587,7 +596,10 @@ int main(int argc, char *argv[])
         const int bgAt = arguments.indexOf(QStringLiteral("--bg"));
         const QString bg = (bgAt >= 0 && bgAt + 1 < arguments.size())
                                ? arguments.at(bgAt + 1) : QString();
-        return renderToFile(path, keys, buttons, bg);
+        const int mAt = arguments.indexOf(QStringLiteral("--mouse"));
+        const QString mouseNx = (mAt >= 0 && mAt + 1 < arguments.size())
+                                    ? arguments.at(mAt + 1) : QString();
+        return renderToFile(path, keys, buttons, bg, mouseNx);
     }
 
     qInstallMessageHandler(messageHandler);

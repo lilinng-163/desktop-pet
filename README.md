@@ -166,6 +166,10 @@ build/bin/DesktopPet.exe --render out.png --keys "C,A,T,Space" --buttons "left,r
 build/bin/DesktopPet.exe --render out.png --bg "#E8EAF0"   # 在浅色底上验收对比度
 ```
 
+`--mouse nx,ny` 把鼠标钉在它活动范围的归一化位置上（`0,0` 是范围的后左角，`1,1` 是前右角），
+用来**在没有真实光标的情况下验证鼠标垫映射**——实时验证要先移动系统光标再截图，中间隔着
+动画缓动和窗口位置，不可控。
+
 `--bg` 不给时背景是透明的（和真实窗口一样），给了就填一个不透明底色。
 
 ### 4.1 自检
