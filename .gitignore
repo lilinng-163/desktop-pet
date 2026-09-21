@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# Build output
+# ---------------------------------------------------------------------------
+build/
+build-*/
+out/
+dist/
+cmake-build-*/
+
+# Object / library / binary artefacts
+*.o
+*.obj
+*.lo
+*.a
+*.lib
+*.dll
+*.exe
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.res
+
+# ---------------------------------------------------------------------------
+# CMake / Ninja / Make generated files
+# ---------------------------------------------------------------------------
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+*.cmake.stamp
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+Makefile
+mingw32-make.exe.log
+
+# ---------------------------------------------------------------------------
+# Qt generated files
+# ---------------------------------------------------------------------------
+*_autogen/
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+.qt/
+*.qmlc
+*.jsc
+*.qmltypes
+qmlcache/
+
+# Qt Creator / Qt Designer
+*.pro.user
+*.pro.user.*
+*.qmlproject.user
+*.qmlproject.user.*
+CMakeLists.txt.user*
+
+# ---------------------------------------------------------------------------
+# IDE / editor
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# OS noise
+# ---------------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.DS_Store
+
+# ---------------------------------------------------------------------------
+# Local tool logs (created by the MCP shell server, not part of the project)
+# ---------------------------------------------------------------------------
+mcp-shell.log
+*.log
+!docs/*.log

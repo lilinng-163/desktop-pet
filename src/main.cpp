@@ -1,0 +1,303 @@
+// ---------------------------------------------------------------------------
+// Desktop pet with global keyboard / mouse remapping.
+//
+//   DesktopPet.exe              start the pet
+//   DesktopPet.exe --selftest   run the diagnostic checks and exit
+//
+// The --selftest path exists because the GUI build has no console: it writes a
+// report next to the config file and to stdout, which is the only practical way
+// to verify the Win32 plumbing on a machine you cannot interact with.
+// ---------------------------------------------------------------------------
+
+#include "InputSimulator.h"
+#include "MappingEngine.h"
+#include "MappingRule.h"
+#include "PetRenderer.h"
+#include "PetWindow.h"
+
+#include <QApplication>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QIcon>
+#include <QStandardPaths>
+#include <QTextStream>
+
+#include <cstdio>
+
+using namespace pet;
+
+namespace {
+
+QString configDir()
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(dir);
+    return dir;
+}
+
+QString logFilePath()
+{
+    return configDir() + QStringLiteral("/selftest.log");
+}
+
+QString runtimeLogPath()
+{
+    return configDir() + QStringLiteral("/runtime.log");
+}
+
+// The GUI build has no console, so anything qInfo/qWarning prints would vanish.
+// Routing it to a file is the only way to see what a running pet is doing.
+void messageHandler(QtMsgType type, const QMessageLogContext &, const QString &message)
+{
+    static QFile file(runtimeLogPath());
+    static const bool opened =
+        file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+
+    const char *level = "info";
+    switch (type) {
+    case QtDebugMsg:    level = "debug"; break;
+    case QtInfoMsg:     level = "info";  break;
+    case QtWarningMsg:  level = "warn";  break;
+    case QtCriticalMsg: level = "crit";  break;
+    case QtFatalMsg:    level = "fatal"; break;
+    }
+
+    if (opened) {
+        QTextStream out(&file);
+        out << QDateTime::currentDateTime().toString(Qt::ISODate) << " [" << level << "] "
+            << message << Qt::endl;
+        out.flush();
+    }
+
+    if (type == QtFatalMsg)
+        abort();
+}
+
+// Named writeLine rather than emit(): Qt defines `emit` as a macro, so a
+// function of that name would silently expand to nothing.
+void writeLine(const QString &line)
+{
+    QTextStream out(stdout);
+    out << line << Qt::endl;
+}
+
+// Exercises the bits that only fail at runtime: rule serialisation round-trip,
+// SendInput acceptance, and the key-name tables the UI depends on.
+int runSelfTest()
+{
+    QStringList report;
+    report << QStringLiteral("=== DesktopPet selftest ===");
+
+    // --- 1. key name tables -------------------------------------------------
+    int namedOk = 0;
+    for (const NamedKey &key : namedKeys()) {
+        if (key.vk != 0 && key.name != nullptr)
+            ++namedOk;
+    }
+    report << QStringLiteral("named keys: %1 entries").arg(namedOk);
+    report << QStringLiteral("vkName(0x14)  = %1").arg(vkName(0x14));
+    report << QStringLiteral("vkName(0x41)  = %1").arg(vkName(0x41));
+    report << QStringLiteral("vkName(0x7B)  = %1").arg(vkName(0x7B));
+
+    bool roundTripOk = true;
+    for (quint32 vk : {0x14u, 0x1Bu, 0x43u, 0x70u, 0x25u}) {
+        const QString name = vkName(vk);
+        bool ok = false;
+        const quint32 back = vkFromName(name, &ok);
+        if (!ok || back != vk) {
+            roundTripOk = false;
+            report << QStringLiteral("  name round-trip FAILED for 0x%1 (%2 -> 0x%3)")
+                          .arg(vk, 0, 16).arg(name).arg(back, 0, 16);
+        }
+    }
+    report << QStringLiteral("key name round-trip: %1")
+                  .arg(roundTripOk ? QStringLiteral("OK") : QStringLiteral("FAILED"));
+
+    // --- 2. rule JSON round-trip -------------------------------------------
+    const QList<MappingRule> defaults = defaultRules();
+    report << QStringLiteral("default rules: %1").arg(defaults.size());
+    bool jsonOk = true;
+    for (const MappingRule &rule : defaults) {
+        const MappingRule back = MappingRule::fromJson(rule.toJson());
+        if (back.name != rule.name || back.trigger != rule.trigger
+            || back.triggerVk != rule.triggerVk || back.action != rule.action
+            || back.actionVk != rule.actionVk || back.actionMods != rule.actionMods
+            || back.triggerBtn != rule.triggerBtn || back.clickCount != rule.clickCount
+            || back.mods != rule.mods || back.swallow != rule.swallow) {
+            jsonOk = false;
+            report << QStringLiteral("  JSON round-trip FAILED for '%1'").arg(rule.name);
+        }
+        report << QStringLiteral("  %1  [%2]  ->  %3")
+                      .arg(rule.enabled ? QStringLiteral("on ") : QStringLiteral("off"),
+                           describeTrigger(rule), describeAction(rule));
+    }
+    report << QStringLiteral("rule JSON round-trip: %1")
+                  .arg(jsonOk ? QStringLiteral("OK") : QStringLiteral("FAILED"));
+
+    // --- 3. rule matching ---------------------------------------------------
+    // The heart of the program.  Dry run resolves rules without synthesising
+    // anything, so this is safe to execute unattended.
+    MappingEngine engine;
+    engine.setDryRun(true);
+    engine.setRules(defaultRules());
+
+    struct Check {
+        const char *what;
+        bool        got;
+        bool        want;
+    };
+    QList<Check> checks;
+    auto record = [&checks](const char *what, bool got, bool want) {
+        checks.append({what, got, want});
+    };
+
+    // CapsLock is the first default rule and swallows.
+    HookOutcome out = engine.onKey(0x14, ModNone, true);
+    record("CapsLock down fires", out.fired, true);
+    record("CapsLock down swallows", out.swallow, true);
+    record("CapsLock rule is the Esc remap",
+           out.fired && out.rule.actionVk == 0x1B, true);
+
+    // Its matching release must be swallowed too, or a stray key-up escapes.
+    out = engine.onKey(0x14, ModNone, false);
+    record("CapsLock up also swallowed", out.swallow, true);
+
+    // Exact modifier matching: a plain rule must not fire while Ctrl is held.
+    out = engine.onKey(0x14, ModControl, true);
+    record("CapsLock + Ctrl does NOT fire", out.fired, false);
+
+    // An unmapped key passes through untouched.
+    out = engine.onKey(0x41, ModNone, true);
+    record("unmapped 'A' passes through", out.fired, false);
+    record("unmapped 'A' not swallowed", out.swallow, false);
+
+    // Mouse side button -> Ctrl+C.
+    out = engine.onMouseButton(MBtnX1, ModNone, true);
+    record("mouse X1 fires", out.fired, true);
+    record("mouse X1 maps to Ctrl+C",
+           out.fired && out.rule.actionMods == ModControl && out.rule.actionVk == 0x43, true);
+    out = engine.onMouseButton(MBtnX1, ModNone, false);
+    record("mouse X1 release swallowed", out.swallow, true);
+
+    // Middle button -> double left click.
+    out = engine.onMouseButton(MBtnMiddle, ModNone, true);
+    record("middle button double-clicks",
+           out.fired && out.rule.clickBtn == MBtnLeft && out.rule.clickCount == 2, true);
+
+    // The Ctrl+wheel rule ships disabled, so it must not fire.
+    out = engine.onWheel(1, ModControl);
+    record("disabled wheel rule does not fire", out.fired, false);
+
+    // Enable it and it should, but only in the configured direction.
+    QList<MappingRule> tweaked = defaultRules();
+    for (MappingRule &rule : tweaked)
+        rule.enabled = true;
+    engine.setRules(tweaked);
+    out = engine.onWheel(1, ModControl);
+    record("enabled Ctrl+wheel fires", out.fired, true);
+    out = engine.onWheel(-1, ModControl);
+    record("Ctrl+wheel down does not fire", out.fired, false);
+    out = engine.onWheel(1, ModNone);
+    record("plain wheel does not fire", out.fired, false);
+
+    // Suspension must silence everything (the rule editor relies on this).
+    engine.setSuspended(true);
+    out = engine.onKey(0x14, ModNone, true);
+    record("suspended engine stays silent", out.fired, false);
+    engine.setSuspended(false);
+
+    // Turning mapping off does the same.
+    engine.setEnabled(false);
+    out = engine.onKey(0x14, ModNone, true);
+    record("disabled engine stays silent", out.fired, false);
+    engine.setEnabled(true);
+
+    int passed = 0;
+    for (const Check &check : checks) {
+        const bool ok = (check.got == check.want);
+        if (ok)
+            ++passed;
+        report << QStringLiteral("  %1 %2").arg(ok ? QStringLiteral("[ok]  ")
+                                                   : QStringLiteral("[FAIL]"),
+                                               QString::fromLatin1(check.what));
+    }
+    const bool matchingOk = (passed == checks.size());
+    report << QStringLiteral("rule matching: %1/%2 checks passed")
+                  .arg(passed).arg(checks.size());
+
+    // --- 4. SendInput acceptance -------------------------------------------
+    // A zero-length move is a real, side-effect-free SendInput call: it tells
+    // us whether this process is allowed to synthesise input at all, which is
+    // the one thing that silently fails when a policy or an integrity level
+    // gets in the way.
+    InputSimulator::mouseMoveRelative(0, 1);
+    const bool moved = InputSimulator::lastCallSucceeded();
+    InputSimulator::mouseMoveRelative(0, -1);
+    const bool movedBack = InputSimulator::lastCallSucceeded();
+    report << QStringLiteral("SendInput(MOUSEEVENTF_MOVE): %1 / %2")
+                  .arg(moved ? QStringLiteral("accepted") : QStringLiteral("REJECTED"),
+                       movedBack ? QStringLiteral("accepted") : QStringLiteral("REJECTED"));
+
+    // --- 5. renderer --------------------------------------------------------
+    const QIcon icon = PetRenderer::makeIcon(32);
+    report << QStringLiteral("tray icon rendered: %1 (%2x%3)")
+                  .arg(icon.isNull() ? QStringLiteral("NULL") : QStringLiteral("ok"))
+                  .arg(icon.availableSizes().isEmpty() ? 0
+                                                       : icon.availableSizes().first().width())
+                  .arg(icon.availableSizes().isEmpty() ? 0
+                                                       : icon.availableSizes().first().height());
+
+    // --- 6. paths -----------------------------------------------------------
+    report << QStringLiteral("config dir: %1")
+                  .arg(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+
+    report << QStringLiteral("=== selftest done ===");
+
+    QFile file(logFilePath());
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QTextStream out(&file);
+        for (const QString &line : report)
+            out << line << Qt::endl;
+        out.flush();
+        file.close();
+    }
+
+    for (const QString &line : report)
+        writeLine(line);
+
+    const bool pass = roundTripOk && jsonOk && matchingOk && moved && movedBack && !icon.isNull();
+    writeLine(QStringLiteral("RESULT: %1").arg(pass ? QStringLiteral("PASS") : QStringLiteral("FAIL")));
+    return pass ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("DesktopPet"));
+    QApplication::setOrganizationName(QStringLiteral("DesktopPet"));
+    QApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+
+    // A desktop pet lives in the tray: closing the window must not end the
+    // process, and the last window closing is the normal state while hidden.
+    QApplication::setQuitOnLastWindowClosed(false);
+
+    if (app.arguments().contains(QStringLiteral("--selftest")))
+        return runSelfTest();
+
+    qInstallMessageHandler(messageHandler);
+    qInfo("DesktopPet %s starting", qUtf8Printable(QApplication::applicationVersion()));
+    qInfo("config dir: %s", qUtf8Printable(configDir()));
+
+    PetWindow pet;
+    pet.setWindowIcon(PetRenderer::makeIcon(64));
+    pet.show();
+
+    const int code = app.exec();
+    qInfo("DesktopPet exiting with code %d", code);
+    return code;
+}

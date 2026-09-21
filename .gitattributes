@@ -1,0 +1,15 @@
+# Windows batch files must keep CRLF line endings.  cmd.exe mis-parses LF-only
+# batch files: it splices lines together and then tries to execute fragments of
+# comments as commands, producing errors like
+#     '---------------------------' is not recognized as an internal command
+# Git's autocrlf is off for this repository, so the endings are pinned here.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Shell scripts must stay LF, or bash refuses to run them.
+*.sh   text eol=lf
+
+# Binary assets: never touch.
+*.png  binary
+*.ico  binary
+*.jpg  binary
