@@ -152,6 +152,21 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
+// Small white triangles inside the ears, inset towards each ear's centroid.
+QPainterPath innerEarOf(const QPolygonF &tri)
+{
+    const QPointF a = tri.at(0), b = tri.at(1), c = tri.at(2);
+    const QPointF mid((a.x() + b.x() + c.x()) / 3.0, (a.y() + b.y() + c.y()) / 3.0);
+    auto shrink = [&mid](const QPointF &q, qreal t) { return q + (mid - q) * t; };
+
+    QPolygonF inner;
+    inner << shrink(a, 0.36) << shrink(b, 0.30) << shrink(c, 0.36);
+    QPainterPath path;
+    path.addPolygon(inner);
+    path.closeSubpath();
+    return path;
+}
+
 // The camera is square on to the cat -- we are sitting opposite it -- so the
 // skull is a plain round ellipse rather than a foreshortened one, and the face
 // sits in the middle of it.  Trying to draw the cat for an angled camera while
@@ -166,6 +181,21 @@ constexpr qreal kHeadY  = 68.0;
 constexpr qreal kHeadRx = 58.0;
 constexpr qreal kHeadRy = 54.0;
 
+const QPolygonF &earLeftTriangle()
+{
+    static const QPolygonF tri{QPointF(76.0, 46.0), QPointF(91.0, 4.0), QPointF(125.0, 30.0)};
+    return tri;
+}
+
+const QPolygonF &earRightTriangle()
+{
+    static const QPolygonF tri{QPointF(180.0, 48.0), QPointF(165.0, 7.0), QPointF(131.0, 30.0)};
+    return tri;
+}
+
+QPainterPath earInnerLeft()  { static const QPainterPath q = innerEarOf(earLeftTriangle());  return q; }
+QPainterPath earInnerRight() { static const QPainterPath q = innerEarOf(earRightTriangle()); return q; }
+
 QPainterPath catBodyPath()
 {
     QPainterPath head;
@@ -174,9 +204,9 @@ QPainterPath catBodyPath()
     // Ears, mirrored about the head's centre line with the near one a shade
     // larger, so the cat is square on without being a symmetric stamp.
     QPainterPath earLeft;
-    earLeft.addPolygon(QPolygonF({QPointF(76.0, 46.0), QPointF(91.0, 4.0), QPointF(125.0, 30.0)}));
+    earLeft.addPolygon(earLeftTriangle());
     QPainterPath earRight;
-    earRight.addPolygon(QPolygonF({QPointF(180.0, 48.0), QPointF(165.0, 7.0), QPointF(131.0, 30.0)}));
+    earRight.addPolygon(earRightTriangle());
 
     QPainterPath shoulders;
        // Narrow enough that the outline flows out of the head instead of
@@ -209,41 +239,42 @@ QColor shade(const QColor &c, int delta)
 }
 
 struct Palette {
+    // The cat is blue and white.  With the outlines gone the colours are doing
+    // all the work, so every shape has to be a clearly different value from
+    // whatever it sits on -- which is why the keys are pure white, the chassis
+    // a solid grey, and the paws blue rather than the white they would be on a
+    // real cat.
     QColor body;
-    QColor bodyEdge;
-    QColor muzzle;
+    QColor white;
     QColor stripe;
     QColor eye;
+    QColor bean;
 
     QColor plate;
     QColor cap;
+    QColor capPress;
+    QColor capPressWall;
     QColor capWall;
-    QColor capPressed;
-    QColor capPressedWall;
-    QColor capEdge;
     QColor legend;
-    QColor legendPressed;
+    QColor legendPress;
     QColor pad;
     QColor padStitch;
-    QColor ink;      // outlines and the desk edge
 
     explicit Palette(const QColor &base)
         : body(base)
-        , bodyEdge(shade(base, -122))
-        , muzzle(QColor(0xFF, 0xE9, 0xC9))
-        , stripe(shade(base, -46))
-        , eye(QColor(0x2B, 0x2B, 0x2B))
-        , plate(QColor(0xE8, 0xE9, 0xEE))
-        , cap(QColor(0xFA, 0xFA, 0xFC))
-        , capWall(QColor(0xC9, 0xCB, 0xD4))
-        , capPressed(base)
-        , capPressedWall(shade(base, -80))
-        , capEdge(QColor(0x36, 0x36, 0x36))
-        , legend(QColor(0x2B, 0x2B, 0x2B))
-        , legendPressed(shade(base, -130))
-        , pad(QColor(0xB9, 0xBB, 0xC3))
-        , padStitch(QColor(0x93, 0x95, 0x9E))
-        , ink(QColor(0x2B, 0x2B, 0x2B))
+        , white(QColor(0xF7, 0xFA, 0xFF))
+        , stripe(shade(base, -52))
+        , eye(QColor(0x24, 0x38, 0x4C))
+        , bean(QColor(0xF2, 0xA3, 0xB8))
+        , plate(QColor(0xC3, 0xC8, 0xD3))
+        , cap(QColor(0xFB, 0xFC, 0xFE))
+        , capPress(base)
+        , capPressWall(shade(base, -46))
+        , capWall(QColor(0xAC, 0xB2, 0xBE))
+        , legend(QColor(0x3B, 0x46, 0x57))
+        , legendPress(QColor(0xF4, 0xF8, 0xFF))
+        , pad(QColor(0xB4, 0xB8, 0xC3))
+        , padStitch(QColor(0x9A, 0x9E, 0xAA))
     {
     }
 };
@@ -251,15 +282,13 @@ struct Palette {
 // Draws `face` with a faked extrusion of `depth` towards the viewer, which in
 // the local spaces used here is +y.
 void drawExtruded(QPainter &p, const QPainterPath &face, qreal depth,
-                  const QColor &faceColor, const QColor &wallColor,
-                  const QColor &edgeColor, qreal penW)
+                  const QColor &faceColor, const QColor &wallColor)
 {
+    p.setPen(Qt::NoPen);
     if (depth > 0.01) {
-        p.setPen(QPen(edgeColor, penW));
         p.setBrush(wallColor);
         p.drawPath(face.translated(0.0, depth));
     }
-    p.setPen(QPen(edgeColor, penW));
     p.setBrush(faceColor);
     p.drawPath(face);
 }
@@ -300,7 +329,7 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
 {
     QPainterPath plate;
     plate.addRoundedRect(QRectF(-1.7, -1.7, kBoardW + 3.4, kBoardH + 3.4), 3.0, 3.0);
-    drawExtruded(p, plate, 3.0, pal.plate, pal.capWall, pal.ink, 1.2);
+    drawExtruded(p, plate, 3.0, pal.plate, pal.capWall);
 
     QFont font;
     font.setBold(true);
@@ -315,9 +344,8 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
         QPainterPath shape;
         shape.addRoundedRect(face, 1.2, 1.2);
         drawExtruded(p, shape, depth,
-                     down ? pal.capPressed : pal.cap,
-                     down ? pal.capPressedWall : pal.capWall,
-                     pal.capEdge, 0.85);
+                     down ? pal.capPress : pal.cap,
+                     down ? pal.capPressWall : pal.capWall);
 
         const QString legend = keyLegend(cap);
         if (legend.isEmpty())
@@ -339,7 +367,7 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
             p.setFont(font);
         }
 
-        p.setPen(down ? pal.legendPressed : pal.legend);
+        p.setPen(down ? pal.legendPress : pal.legend);
         p.drawText(face, Qt::AlignCenter, legend);
     }
 }
@@ -352,7 +380,7 @@ void drawMousePad(QPainter &p, const Palette &pal)
 {
     QPainterPath face;
     face.addRoundedRect(QRectF(0.0, 0.0, kPadW, kPadH), 5.0, 5.0);
-    drawExtruded(p, face, 2.6, pal.pad, pal.padStitch, pal.ink, 1.1);
+    drawExtruded(p, face, 2.6, pal.pad, pal.padStitch);
 
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(pal.padStitch, 0.9, Qt::DotLine));
@@ -384,7 +412,7 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     const QPainterPath body = mouseBodyPath(at);
     const QRectF box = body.boundingRect();
 
-    drawExtruded(p, body, kMouseDepth, pal.cap, pal.capWall, pal.ink, 1.0);
+    drawExtruded(p, body, kMouseDepth, pal.cap, pal.capWall);
 
     const qreal wheelHalfW = 2.1;
     const qreal buttonH = kMouseH * 0.44;
@@ -399,24 +427,24 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     p.setBrush(pal.cap);
     p.drawRect(leftCap);
     p.drawRect(rightCap);
-    p.setBrush(pal.capPressed);
+    p.setBrush(pal.capPress);
     if (f.mouseButtons[MBtnLeft])
         p.drawRect(leftCap);
     if (f.mouseButtons[MBtnRight])
         p.drawRect(rightCap);
     p.restore();
 
-    p.setPen(QPen(pal.ink, 0.8));
+    p.setPen(Qt::NoPen);
     p.setBrush(Qt::NoBrush);
     p.drawRect(leftCap);
     p.drawRect(rightCap);
 
     const QRectF wheel(cx - wheelHalfW, box.top() + 2.6, wheelHalfW * 2.0, 7.6);
-    p.setPen(QPen(pal.ink, 0.8));
-    p.setBrush(f.mouseButtons[MBtnMiddle] ? pal.capPressed : pal.capWall);
+    p.setPen(Qt::NoPen);
+    p.setBrush(f.mouseButtons[MBtnMiddle] ? pal.capPress : pal.capWall);
     p.drawRoundedRect(wheel, 1.6, 1.6);
 
-    p.setPen(QPen(pal.ink, 1.0));
+    p.setPen(Qt::NoPen);
     p.setBrush(Qt::NoBrush);
     p.drawPath(body);
 }
@@ -429,13 +457,19 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 {
     const QPainterPath body = catBodyPath();
 
-    p.setPen(QPen(pal.bodyEdge, 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(Qt::NoPen);
     p.setBrush(pal.body);
     p.drawPath(body);
 
+    // Inner ears, in white: with no outline left, this is what keeps the ears
+    // from reading as two plain bumps on the skull.
+    p.setBrush(pal.white);
+    p.drawPath(earInnerLeft());
+    p.drawPath(earInnerRight());
+
     // --- muzzle -----------------------------------------------------------
     p.setPen(Qt::NoPen);
-    p.setBrush(pal.muzzle);
+    p.setBrush(pal.white);
     p.drawEllipse(QPointF(kMouthX, kMouthY + 4.0), 26.0, 13.0);
 
     // --- forehead stripes --------------------------------------------------
@@ -510,20 +544,27 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 // looking like one creature.  Showing just the paw on the key is what the
 // reference overlays do, and it needs no anatomy to justify itself.
 
-// The paws are plain circles.  A mitten with toe creases was tried and read as
-// a separate creature sitting on the key; a disc reads as a paw, and at this
-// size there is nothing else it could be.
+// The paws keep the plain circular silhouette -- that is what reads as a paw at
+// this size -- and get their detail from the toe beans inside it rather than
+// from a more complicated outline.
 void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
              qreal scale = 1.0)
 {
     // Pressing lets it drop and spread a touch, which is what sells the "hit
     // the key" motion.
     const QPointF at(c.x(), c.y() + press * 1.5 * scale);
-    const qreal r = 8.4 * scale * (1.0 + press * 0.08);
+    const qreal r = 8.6 * scale * (1.0 + press * 0.07);
 
-    p.setPen(QPen(pal.bodyEdge, 2.4));
+    p.setPen(Qt::NoPen);
     p.setBrush(pal.body);
     p.drawEllipse(at, r, r);
+
+    // Three toe beans in an arc with the pad below them.
+    p.setBrush(pal.bean);
+    const qreal br = r * 0.20;
+    for (int i = -1; i <= 1; ++i)
+        p.drawEllipse(QPointF(at.x() + i * r * 0.44, at.y() - r * 0.36), br, br * 1.15);
+    p.drawEllipse(QPointF(at.x(), at.y() + r * 0.24), r * 0.40, r * 0.31);
 }
 
 // ---------------------------------------------------------------------------
@@ -623,9 +664,6 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     const Palette pal(frame.body);
 
     // --- 1. desk edge ------------------------------------------------------
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(pal.ink, 3.0, Qt::SolidLine, Qt::RoundCap));
-    painter.drawLine(QPointF(kEdgeLx, kEdgeLy), QPointF(kEdgeRx, kEdgeRy));
 
     // --- 2. hardware on the desk ------------------------------------------
     painter.save();

@@ -282,12 +282,16 @@ int runSelfTest()
 // checked on a machine nobody can sit in front of -- and how the pressed-key
 // and paw states can be inspected at all, since the live hook deliberately
 // ignores the synthesised events a test would have to use to drive it.
-static int renderToFile(const QString &path, const QString &keys, const QString &buttons)
+static int renderToFile(const QString &path, const QString &keys, const QString &buttons,
+                        const QString &bg)
 {
     const int factor = 3;
     const QSize canvas = PetRenderer::canvasUnits();
     QPixmap pixmap(canvas * factor);
-    pixmap.fill(QColor(0x20, 0x22, 0x2A)); // stand-in for a desktop behind it
+    // Default to transparent, the way the real window is; --bg paints an opaque
+    // colour instead, which is how the scene gets checked against a light
+    // desktop.
+    pixmap.fill(bg.isEmpty() ? QColor(Qt::transparent) : QColor(bg));
 
     PetFrame frame;
     frame.time = 0.4;
@@ -378,7 +382,10 @@ int main(int argc, char *argv[])
                                  ? arguments.at(keyAt + 1) : QString();
         const QString buttons = (btnAt >= 0 && btnAt + 1 < arguments.size())
                                     ? arguments.at(btnAt + 1) : QString();
-        return renderToFile(path, keys, buttons);
+        const int bgAt = arguments.indexOf(QStringLiteral("--bg"));
+        const QString bg = (bgAt >= 0 && bgAt + 1 < arguments.size())
+                               ? arguments.at(bgAt + 1) : QString();
+        return renderToFile(path, keys, buttons, bg);
     }
 
     qInstallMessageHandler(messageHandler);

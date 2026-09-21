@@ -39,7 +39,7 @@ struct PetFrame {
     qreal   blink  = 0.0; // 0 = open, 1 = fully shut
     QPointF gaze;         // -1..1 pupil offset, follows the real cursor
     Mood    mood   = Mood::Idle;
-    QColor  body   = QColor(0xF7, 0xB2, 0x67);
+    QColor  body   = QColor(0x7C, 0xA9, 0xE3); // blue, halfway to white
 
     // --- what the user is doing right now ---------------------------------
     QSet<quint32> pressedKeys;               // virtual keys currently down
