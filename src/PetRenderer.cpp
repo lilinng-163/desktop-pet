@@ -145,30 +145,43 @@ QTransform padTransform()
 // Cat
 // ---------------------------------------------------------------------------
 
-constexpr qreal kCatCx = 124.0;  // centre of the *face*
-constexpr qreal kCatCy = 56.0;
+// Traced from the reference.  Three things carry the whole "turned head" read,
+// and all three were missing from the earlier attempts:
+//
+//   1. the face sits in the LEFT THIRD of the head, not centred on it -- the
+//      right half of the skull is simply empty, which is what a head turned
+//      away from you actually looks like;
+//   2. the two eyes are at different HEIGHTS, the far one sitting lower;
+//   3. a cream muzzle patch under the mouth, and three stripes on the forehead.
+//
+// Centring the face was the reason the cat kept reading as a mask looking
+// straight at the camera no matter how the outline was drawn.
+constexpr qreal kEyeNearX = 100.0;
+constexpr qreal kEyeNearY = 56.0;
+constexpr qreal kEyeFarX  = 150.0;
+constexpr qreal kEyeFarY  = 68.0;
+constexpr qreal kEyeR     = 4.0;
 
-constexpr qreal kEyeR = 3.7;
+constexpr qreal kMouthX = 118.0;
+constexpr qreal kMouthY = 74.0;
 
-// One closed outline.  The ears are cut into the top edge rather than stuck on
-// as separate triangles -- that is what makes it read as the character instead
-// of as a circle with shapes on it.
 QPainterPath catBodyPath()
 {
     QPainterPath p;
-    p.moveTo(46.0, 112.0);
+    p.moveTo(50.0, 118.0);
 
-    p.cubicTo(42.0, 62.0, 72.0, 34.0, 100.0, 28.0);
-    p.lineTo(113.0, 10.0);   // near ear
-    p.lineTo(125.0, 27.0);
-    p.cubicTo(133.0, 30.0, 141.0, 29.0, 147.0, 22.0);
-    p.lineTo(162.0, 4.0);    // far ear
-    p.lineTo(176.0, 24.0);
-    p.cubicTo(200.0, 31.0, 222.0, 58.0, 216.0, 112.0);
-    // The bottom must stay entirely below the desk edge, otherwise the outline
-    // curves back up into view and the cat looks like it is hovering.  The clip
-    // does the cutting; this just has to get out of its way.
-    p.cubicTo(212.0, 142.0, 50.0, 142.0, 46.0, 112.0);
+    // Left flank, rising into the near ear.
+    p.cubicTo(46.0, 84.0, 64.0, 50.0, 92.0, 36.0);
+    p.lineTo(112.0, 6.0);    // near ear tip
+    p.lineTo(128.0, 30.0);
+    // The dome of the skull, sweeping across to the far ear.
+    p.cubicTo(144.0, 24.0, 164.0, 22.0, 178.0, 24.0);
+    p.lineTo(198.0, 2.0);    // far ear tip
+    p.lineTo(210.0, 30.0);
+    // Right flank down into the shoulders.
+    p.cubicTo(218.0, 52.0, 218.0, 86.0, 212.0, 118.0);
+    // The bottom hides behind the desk edge; only its rough shape matters.
+    p.cubicTo(208.0, 148.0, 54.0, 148.0, 50.0, 118.0);
     p.closeSubpath();
     return p;
 }
@@ -188,6 +201,8 @@ QColor shade(const QColor &c, int delta)
 struct Palette {
     QColor body;
     QColor bodyEdge;
+    QColor muzzle;
+    QColor stripe;
     QColor eye;
 
     QColor plate;
@@ -205,6 +220,8 @@ struct Palette {
     explicit Palette(const QColor &base)
         : body(base)
         , bodyEdge(shade(base, -122))
+        , muzzle(QColor(0xFF, 0xE9, 0xC9))
+        , stripe(shade(base, -46))
         , eye(QColor(0x2B, 0x2B, 0x2B))
         , plate(QColor(0xE8, 0xE9, 0xEE))
         , cap(QColor(0xFA, 0xFA, 0xFC))
@@ -402,61 +419,69 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 {
     const QPainterPath body = catBodyPath();
 
-    p.setPen(QPen(pal.bodyEdge, 2.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(pal.bodyEdge, 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(pal.body);
     p.drawPath(body);
 
-    const qreal eyeY = kCatCy - 6.0;
-    const qreal eyeLx = kCatCx - 15.0;
-    const qreal eyeRx = kCatCx + 15.0;
+    // --- muzzle -----------------------------------------------------------
+    p.setPen(Qt::NoPen);
+    p.setBrush(pal.muzzle);
+    p.drawEllipse(QPointF(kMouthX + 2.0, kMouthY + 7.0), 26.0, 15.0);
 
+    // --- forehead stripes --------------------------------------------------
+    // Short, slightly fanning marks.  They are the cheapest way to make an
+    // orange blob read as a cat rather than as a loaf with ears.
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(pal.stripe, 3.0, Qt::SolidLine, Qt::RoundCap));
+    for (int i = 0; i < 3; ++i) {
+        const qreal x = 142.0 + i * 10.0;
+        p.drawLine(QPointF(x, 34.0 + i * 1.5), QPointF(x + 7.0, 48.0 + i * 1.5));
+    }
+
+    // --- eyes -------------------------------------------------------------
     const bool happy = (f.mood == Mood::Happy);
     const bool wide = (f.mood == Mood::Surprised || f.mood == Mood::Drag);
 
-    p.setPen(Qt::NoPen);
-    p.setBrush(pal.eye);
-
     if (happy) {
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(pal.eye, 2.4, Qt::SolidLine, Qt::RoundCap));
-        for (qreal ex : {eyeLx, eyeRx}) {
+        p.setPen(QPen(pal.eye, 2.6, Qt::SolidLine, Qt::RoundCap));
+        for (const QPointF &e : {QPointF(kEyeNearX, kEyeNearY), QPointF(kEyeFarX, kEyeFarY)}) {
             QPainterPath arc;
-            arc.moveTo(ex - 5.0, eyeY + 2.0);
-            arc.quadTo(ex, eyeY - 5.0, ex + 5.0, eyeY + 2.0);
+            arc.moveTo(e.x() - 5.5, e.y() + 2.0);
+            arc.quadTo(e.x(), e.y() - 5.5, e.x() + 5.5, e.y() + 2.0);
             p.drawPath(arc);
         }
     } else {
-        const qreal r = kEyeR * (wide ? 1.35 : 1.0) * (1.0 - f.blink * 0.85);
-        for (qreal ex : {eyeLx, eyeRx})
-            p.drawEllipse(QPointF(ex, eyeY), r, qMax(0.6, r));
+        p.setPen(Qt::NoPen);
+        p.setBrush(pal.eye);
+        for (const QPointF &e : {QPointF(kEyeNearX, kEyeNearY), QPointF(kEyeFarX, kEyeFarY)}) {
+            const qreal r = kEyeR * (wide ? 1.35 : 1.0) * (1.0 - f.blink * 0.85);
+            p.drawEllipse(e, r, qMax(0.7, r));
 
-        p.setBrush(QColor(0xFF, 0xFF, 0xFF, 235));
-        const qreal hr = qMax(0.5, r * 0.34);
-        p.drawEllipse(QPointF(eyeLx - r * 0.22 + f.gaze.x() * r * 0.35,
-                              eyeY - r * 0.30 + f.gaze.y() * r * 0.35), hr, hr);
-        p.drawEllipse(QPointF(eyeRx - r * 0.22 + f.gaze.x() * r * 0.35,
-                              eyeY - r * 0.30 + f.gaze.y() * r * 0.35), hr, hr);
+            p.setBrush(QColor(0xFF, 0xFF, 0xFF, 235));
+            const qreal hr = qMax(0.6, r * 0.36);
+            p.drawEllipse(QPointF(e.x() - r * 0.24 + f.gaze.x() * r * 0.35,
+                                  e.y() - r * 0.32 + f.gaze.y() * r * 0.35), hr, hr);
+            p.setBrush(pal.eye);
+        }
     }
 
-    // The mouth sits just left of the midpoint between the eyes; that offset is
-    // the whole trick to making the face look turned rather than symmetrical.
-    const qreal mx = kCatCx - 4.0;
-    const qreal my = kCatCy + 10.0;
+    // --- mouth -------------------------------------------------------------
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(pal.eye, 2.0, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(pal.eye, 2.2, Qt::SolidLine, Qt::RoundCap));
 
     if (happy) {
         QPainterPath smile;
-        smile.moveTo(mx - 4.5, my - 1.0);
-        smile.quadTo(mx, my + 5.0, mx + 4.5, my - 1.0);
+        smile.moveTo(kMouthX - 5.0, kMouthY - 1.0);
+        smile.quadTo(kMouthX, kMouthY + 5.5, kMouthX + 5.0, kMouthY - 1.0);
         p.drawPath(smile);
     } else if (f.mood == Mood::Surprised) {
-        p.drawEllipse(QPointF(mx, my), 2.0, 2.6);
+        p.drawEllipse(QPointF(kMouthX, kMouthY + 1.0), 2.2, 2.9);
     } else {
         QPainterPath w;
-        w.moveTo(mx - 4.2, my - 0.5);
-        w.cubicTo(mx - 2.8, my + 3.2, mx - 1.1, my + 3.2, mx, my + 0.8);
-        w.cubicTo(mx + 1.1, my + 3.2, mx + 2.8, my + 3.2, mx + 4.2, my - 0.5);
+        w.moveTo(kMouthX - 4.6, kMouthY - 0.5);
+        w.cubicTo(kMouthX - 3.0, kMouthY + 3.6, kMouthX - 1.2, kMouthY + 3.6, kMouthX, kMouthY + 0.9);
+        w.cubicTo(kMouthX + 1.2, kMouthY + 3.6, kMouthX + 3.0, kMouthY + 3.6, kMouthX + 4.6, kMouthY - 0.5);
         p.drawPath(w);
     }
 }
@@ -475,45 +500,20 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 // looking like one creature.  Showing just the paw on the key is what the
 // reference overlays do, and it needs no anatomy to justify itself.
 
-// A paw: a rounded pad with three toes along the leading edge.
-QPainterPath pawPath(const QPointF &c, qreal w, qreal h)
-{
-    const qreal hw = w * 0.5;
-    const qreal hh = h * 0.5;
-
-    QPainterPath p;
-    p.moveTo(c.x() - hw, c.y() - hh * 0.10);
-    // One smooth dome over the back of the paw.
-    p.cubicTo(c.x() - hw * 0.92, c.y() - hh * 1.30,
-              c.x() + hw * 0.92, c.y() - hh * 1.30,
-              c.x() + hw, c.y() - hh * 0.10);
-    p.lineTo(c.x() + hw, c.y() + hh * 0.30);
-
-    // Three toes along the bottom, walked right to left.
-    const qreal tw = w / 3.0;
-    for (int i = 2; i >= 0; --i) {
-        const qreal x1 = c.x() - hw + tw * (i + 1);
-        const qreal x0 = c.x() - hw + tw * i;
-        p.cubicTo(QPointF(x1 - tw * 0.22, c.y() + hh * 1.00),
-                  QPointF(x0 + tw * 0.22, c.y() + hh * 1.00),
-                  QPointF(x0, c.y() + hh * 0.30));
-    }
-    p.closeSubpath();
-    return p;
-}
-
+// The paws are plain circles.  A mitten with toe creases was tried and read as
+// a separate creature sitting on the key; a disc reads as a paw, and at this
+// size there is nothing else it could be.
 void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
              qreal scale = 1.0)
 {
-    // Pressing squashes the paw and drops it a touch, which is what sells the
-    // "hit the key" motion at this size.
-    const QPointF at(c.x(), c.y() + press * 1.6 * scale);
-    const qreal w = 11.5 * scale * (1.0 + press * 0.06);
-    const qreal h = 12.5 * scale * (1.0 - press * 0.22);
+    // Pressing lets it drop and spread a touch, which is what sells the "hit
+    // the key" motion.
+    const QPointF at(c.x(), c.y() + press * 1.5 * scale);
+    const qreal r = 8.4 * scale * (1.0 + press * 0.08);
 
-    p.setPen(QPen(pal.bodyEdge, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(pal.bodyEdge, 2.4));
     p.setBrush(pal.body);
-    p.drawPath(pawPath(at, w, h));
+    p.drawEllipse(at, r, r);
 }
 
 // ---------------------------------------------------------------------------
