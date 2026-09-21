@@ -150,13 +150,6 @@ constexpr qreal kCatCy = 56.0;
 
 constexpr qreal kEyeR = 3.7;
 
-// Where the limbs leave the body.  These sit just inside the body's lower
-// contour, above the desk edge, so the clipped body paints over the top of each
-// limb -- the arm then reads as growing out of the cat rather than as a tube
-// hanging underneath a blob.
-const QPointF kShoulderKey(154.0, 70.0);
-const QPointF kShoulderMouse(86.0, 76.0);
-
 // One closed outline.  The ears are cut into the top edge rather than stuck on
 // as separate triangles -- that is what makes it read as the character instead
 // of as a circle with shapes on it.
@@ -476,61 +469,11 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
 // "twisted hands" that a projected paw is always going to look like.
 // ---------------------------------------------------------------------------
 
-// A limb that tapers from the shoulder down to the paw.  Uniform-width tubes
-// with round caps read as tentacles at this scale; the taper is what makes it
-// look like a limb.
-void drawLimb(QPainter &p, const QPointF &from, const QPointF &to,
-              qreal wFrom, qreal wTo, const Palette &pal)
-{
-    const QPointF d = to - from;
-    const qreal len = std::hypot(d.x(), d.y());
-    if (len < 1.0)
-        return;
-
-    // One gentle bow outwards, so the limb is not a straight stick.
-    const QPointF n(-d.y() / len, d.x() / len);
-    QPainterPath centre;
-    centre.moveTo(from);
-    centre.quadTo(from + d * 0.5 + n * (len * 0.16), to);
-
-    // Walk the centreline, offsetting by a linearly interpolated half-width.
-    QVector<QPointF> edge;
-    constexpr int kSteps = 14;
-    for (int i = 0; i <= kSteps; ++i) {
-        const qreal t = qreal(i) / kSteps;
-        const QPointF c = centre.pointAtPercent(t);
-        const qreal half = (wFrom + (wTo - wFrom) * t) * 0.5;
-
-        const QPointF a = centre.pointAtPercent(qMax(0.0, t - 0.02));
-        const QPointF b = centre.pointAtPercent(qMin(1.0, t + 0.02));
-        const QPointF dd = b - a;
-        const qreal dl = std::hypot(dd.x(), dd.y());
-        const QPointF nn = dl > 0.001 ? QPointF(-dd.y() / dl, dd.x() / dl) : n;
-        edge.append(c + nn * half);
-    }
-    for (int i = kSteps; i >= 0; --i) {
-        const qreal t = qreal(i) / kSteps;
-        const QPointF c = centre.pointAtPercent(t);
-        const qreal half = (wFrom + (wTo - wFrom) * t) * 0.5;
-
-        const QPointF a = centre.pointAtPercent(qMax(0.0, t - 0.02));
-        const QPointF b = centre.pointAtPercent(qMin(1.0, t + 0.02));
-        const QPointF dd = b - a;
-        const qreal dl = std::hypot(dd.x(), dd.y());
-        const QPointF nn = dl > 0.001 ? QPointF(-dd.y() / dl, dd.x() / dl) : n;
-        edge.append(c - nn * half);
-    }
-
-    QPainterPath path;
-    path.moveTo(edge.first());
-    for (int i = 1; i < edge.size(); ++i)
-        path.lineTo(edge.at(i));
-    path.closeSubpath();
-
-    p.setPen(QPen(pal.bodyEdge, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p.setBrush(pal.body);
-    p.drawPath(path);
-}
+// There are deliberately no arms.  Arms between a body this far up the frame
+// and paws down on the desk can only be drawn as tubes, and tubes read as
+// disjointed no matter how they are tapered -- the head and the hands stop
+// looking like one creature.  Showing just the paw on the key is what the
+// reference overlays do, and it needs no anatomy to justify itself.
 
 // A paw: a rounded pad with three toes along the leading edge.
 QPainterPath pawPath(const QPointF &c, qreal w, qreal h)
@@ -690,10 +633,7 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     const QPointF keyPawAt = boardTransform().map(frame.leftPaw);
     const QPointF mousePawAt = padTransform().map(frame.mousePos);
 
-    // --- 4. limbs, then the cat over their shoulders -----------------------
-    drawLimb(painter, kShoulderKey, keyPawAt + QPointF(0.0, -3.0), 26.0, 9.0, pal);
-    drawLimb(painter, kShoulderMouse, mousePawAt + QPointF(0.0, -3.0), 26.0, 9.0, pal);
-
+    // --- 4. the cat --------------------------------------------------------
     {
         // Clipped to above the desk edge: without this the body shows through
         // the gaps between the pad and the keyboard.
@@ -711,7 +651,7 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     }
 
     // --- 5. paws on top of everything --------------------------------------
-    drawPaw(painter, keyPawAt, frame.leftPawPress, pal);
+    drawPaw(painter, keyPawAt, frame.leftPawPress, pal, 1.20);
     drawPaw(painter, mousePawAt, frame.rightPawPress, pal, 1.15);
 
     if (frame.bubbleOpacity > 0.01 && !frame.bubble.isEmpty())
