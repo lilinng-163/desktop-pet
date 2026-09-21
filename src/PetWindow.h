@@ -79,6 +79,7 @@ private:
     void pollForeground();
     void applyVisibility();
     void setAutoHideFullscreen(bool on);
+    void toggleAutoStart(bool on);
 
     MappingEngine m_engine;
     InputHook    *m_hook = nullptr;
@@ -93,6 +94,7 @@ private:
 
     QAction *m_actMappings  = nullptr;
     QAction *m_actAutoHide  = nullptr;
+    QAction *m_actAutoStart = nullptr;
     QAction *m_actClickThru = nullptr;
     QAction *m_actOnTop     = nullptr;
     QAction *m_actVisible   = nullptr;

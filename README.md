@@ -60,7 +60,23 @@
 
 工具不在这些位置时，用环境变量覆盖：`QT_ROOT` / `MINGW_BIN` / `CMAKE_BIN` / `NINJA_BIN`。
 
-### 2.2 打包成安装程序
+### 2.2 图标
+
+图标是**程序化画出来再导出**的，不是手绘资源：
+
+```bash
+DesktopPet.exe --icon resources/desktop-pet.ico
+```
+
+生成的是一个多分辨率的 `.ico`（16/24/32/48/64/128/256）。**小尺寸用 BMP 帧、256 用 PNG 帧**——
+只写 PNG 的话 Windows 收得下，但任务栏和列表视图那种小尺寸会退回一个模糊的通用图标。
+
+`.ico` 通过 `resources/app.rc` 嵌进 exe。**必须嵌进 exe 而不是放在旁边**：Explorer、
+任务栏以及**所有指向 exe 的快捷方式**都直接读可执行文件里的图标资源，不用额外设置。
+`.rc` 里有中文，所以加了 `#pragma code_page(65001)`——windres 和 rc.exe 默认都按系统
+ANSI 代码页读，不加就把中文读成乱码。
+
+### 2.3 打包成安装程序
 
 ```bash
 ./package.sh --install        # 构建 + 部署运行时 + 编 install 包 + 静默装到 E:\DesktopPet
@@ -79,7 +95,7 @@
 
 装好后 `Uninstall.exe` 也在安装目录里，把它拷到别处即可脱离注册表卸载。
 
-### 2.3 一键构建
+### 2.4 一键构建
 
 ```bash
 ./build.sh --deploy --run      # Git Bash
@@ -89,7 +105,7 @@ build.bat --deploy --run       # cmd.exe
 只构建：`./build.sh`。清理重建：`./build.sh --clean`。加 `--deploy` 会把 Qt 运行时
 DLL 拷到 exe 旁边，之后双击就能跑。
 
-### 2.4 为什么构建脚本要绕一个 junction
+### 2.5 为什么构建脚本要绕一个 junction
 
 本项目目录名带中文（`桌宠`）。CMake 的自动 moc 步骤（`cmake -E cmake_autogen`）
 是**按 Windows ANSI 代码页**把路径交给 `moc.exe` 的，中文路径会在这一环被重新编码成
@@ -131,6 +147,7 @@ E:\demo\desktop-pet  --Junction-->  E:\demo\桌宠
 * **启用按键 / 鼠标映射（改键）** —— 默认关闭，见下
 * **编辑映射规则…** / **恢复默认规则**
 * **全屏时自动隐藏（编辑器/终端除外）** —— 默认开启，见下
+* **开机自动启动** —— 勾选即写 HKCU 的 Run 项，和「任务管理器 → 启动」是同一处
 * **窗口置顶**、**鼠标穿透**（点击不挡住下层窗口）
 * **显示大小** —— 小 / 中 / 大（默认小）
 * **关于** / **退出**
@@ -235,6 +252,10 @@ src/
   InputSimulator.*    可选改键的 SendInput 封装
   MappingDialog.*     改键规则编辑界面
   ForegroundWatcher.* 前台窗口探测（全屏让位用）
+  AutoStart.*         开机自启项（HKCU 的 Run 键）
+resources/
+  desktop-pet.ico     由 --icon 生成
+  app.rc              把图标和版本信息嵌进 exe
 installer/
   DesktopPet.nsi      NSIS 安装脚本
 package.sh            一条命令出 setup
@@ -312,6 +333,12 @@ Windows 把事件**投递到安装钩子的那个线程**去执行回调。所�
 
 判定逻辑（9 项）跑在 `--selftest` 里；**检测那一半没法单测**，是对着真实全屏应用验的
 （`douyin.exe` 全屏 -> 隐藏、退出全屏 -> 显示、加进 `typingApps` 后 -> 不再隐藏）。
+
+**开机自启读的是注册表，不是缓存标志。**
+勾选状态每次开菜单都从 `HKCU\...\Run` 现读——安装程序、任务管理器、用户自己的
+regedit 都能改这一项，缓存一个 bool 迟早和实际状态对不上。判断"已启用"的准则是
+**值存在且指向当前这个 exe**：指向别处的残留条目不能让勾亮起来，否则勾选框会每次
+开菜单都和注册表打一架。
 
 **安装脚本的三个坑（都踩过）。**
 `.nsi` 必须存成 **UTF-8 带 BOM**：NSIS 找不到 BOM 就按 ANSI 读，中文全是非法字节，

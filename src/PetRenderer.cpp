@@ -722,28 +722,33 @@ QIcon PetRenderer::makeIcon(int size)
     if (size < 8)
         size = 8;
 
+    // The icon is the cat on its own, not a crop of the scene.  At 16 px the
+    // keyboard and the pad are unreadable smudges, and cropping the scene would
+    // also slice the cat's chin off at the desk edge -- an icon is supposed to
+    // read as one thing.
+    constexpr qreal kBox = 156.0; // square, in canvas units
+    constexpr qreal kBoxX = 50.0;
+    constexpr qreal kBoxY = 0.0;
+
     const int factor = 4;
     const int big = size * factor;
 
-    QPixmap canvas(big, big);
-    canvas.fill(Qt::transparent);
+    QPixmap pixmap(big, big);
+    pixmap.fill(Qt::transparent);
     {
-        QPainter p(&canvas);
+        QPainter p(&pixmap);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const qreal scale = big / kBox;
+        p.scale(scale, scale);
+        p.translate(-kBoxX, -kBoxY);
+
         PetFrame frame;
         frame.time = 0.0;
-        frame.leftPaw = leftPawRestPosition();
-        frame.mousePos = mouseRestPosition();
-        render(p, canvas.size(), frame);
+        drawCatBody(p, frame, Palette(frame.body));
     }
 
-    const qreal scale = big / kCanvasW;
-    const qreal offsetY = (big - kCanvasH * scale) / 2.0;
-    const QRectF headRect(72.0 * scale, offsetY + 0.0 * scale,
-                          128.0 * scale, 128.0 * scale);
-
-    const QPixmap cropped = canvas.copy(headRect.toRect());
-    return QIcon(cropped.scaled(size, size, Qt::KeepAspectRatio,
-                               Qt::SmoothTransformation));
+    return QIcon(pixmap);
 }
 
 } // namespace pet

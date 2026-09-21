@@ -1,5 +1,6 @@
 #include "PetWindow.h"
 
+#include "AutoStart.h"
 #include "ForegroundWatcher.h"
 #include "InputHook.h"
 #include "MappingDialog.h"
@@ -435,6 +436,10 @@ void PetWindow::buildMenu()
     m_actAutoHide->setCheckable(true);
     connect(m_actAutoHide, &QAction::toggled, this, &PetWindow::setAutoHideFullscreen);
 
+    m_actAutoStart = m_menu->addAction(QStringLiteral("开机自动启动"));
+    m_actAutoStart->setCheckable(true);
+    connect(m_actAutoStart, &QAction::toggled, this, &PetWindow::toggleAutoStart);
+
     m_actClickThru = m_menu->addAction(QStringLiteral("鼠标穿透（点击不挡住下层窗口）"));
     m_actClickThru->setCheckable(true);
     connect(m_actClickThru, &QAction::toggled, this, &PetWindow::setClickThrough);
@@ -487,9 +492,13 @@ void PetWindow::syncMenuState()
     const QSignalBlocker b3(m_actOnTop);
     const QSignalBlocker b4(m_actVisible);
     const QSignalBlocker b5(m_actAutoHide);
+    const QSignalBlocker b6(m_actAutoStart);
 
     m_actMappings->setChecked(m_mappingsOn);
     m_actAutoHide->setChecked(m_autoHideFullscreen);
+    // Read the registry rather than a cached flag: the installer, Task Manager
+    // and the user's own regedit can all change this behind our back.
+    m_actAutoStart->setChecked(isAutoStartEnabled());
     m_actClickThru->setChecked(m_clickThrough);
     m_actOnTop->setChecked(m_alwaysOnTop);
     m_actVisible->setChecked(m_userWantsVisible);
@@ -573,6 +582,20 @@ void PetWindow::applyVisibility()
     const bool wanted = m_userWantsVisible && !m_autoHidden;
     if (isVisible() != wanted)
         setVisible(wanted);
+}
+
+void PetWindow::toggleAutoStart(bool on)
+{
+    if (!setAutoStartEnabled(on)) {
+        say(QStringLiteral("改不了启动项"), 2200);
+        // Put the checkbox back where the registry actually is.
+        syncMenuState();
+        return;
+    }
+
+    say(on ? QStringLiteral("已设为开机启动") : QStringLiteral("已取消开机启动"), 1600);
+    saveConfig();
+    syncMenuState();
 }
 
 void PetWindow::pollForeground()

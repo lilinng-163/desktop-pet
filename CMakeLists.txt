@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 project(DesktopPet
     VERSION 1.0.0
     DESCRIPTION "Desktop pet with global keyboard / mouse remapping"
-    LANGUAGES CXX)
+    LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_standard_project_setup()
 
 qt_add_executable(DesktopPet
+    resources/app.rc
     src/main.cpp
     src/KeyboardLayout.h
     src/KeyboardLayout.cpp
@@ -31,6 +32,8 @@ qt_add_executable(DesktopPet
     src/PetRenderer.cpp
     src/PetWindow.h
     src/PetWindow.cpp
+    src/AutoStart.h
+    src/AutoStart.cpp
     src/ForegroundWatcher.h
     src/ForegroundWatcher.cpp
     src/MappingDialog.h

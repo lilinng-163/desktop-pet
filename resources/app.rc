@@ -1,0 +1,45 @@
+// Resources compiled into DesktopPet.exe.
+//
+// The icon has to live inside the executable rather than merely alongside it:
+// that is what Windows shows in Explorer, on the taskbar, and -- without any
+// further work -- on every shortcut pointing at the exe.
+//
+// Regenerate the .ico with:  DesktopPet.exe --icon resources/desktop-pet.ico
+
+// windres (MinGW) and rc.exe both default to the system ANSI code page, which
+// turns the Chinese strings below into mojibake.  This pragma is the portable
+// way to say "the file is UTF-8".
+#pragma code_page(65001)
+
+#include <windows.h>
+
+IDI_ICON1 ICON "desktop-pet.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName",      "DesktopPet"
+            VALUE "FileDescription",  "桌宠 - 按键鼠标可视化"
+            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "InternalName",     "DesktopPet"
+            VALUE "LegalCopyright",   "MIT"
+            VALUE "OriginalFilename", "DesktopPet.exe"
+            VALUE "ProductName",      "桌宠"
+            VALUE "ProductVersion",   "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

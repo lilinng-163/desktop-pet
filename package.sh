@@ -29,6 +29,7 @@ VERSION="1.0.0"
 OUTFILE="${BUILD_DIR}/DesktopPet-Setup-${VERSION}.exe"
 
 MAKENSIS="${MAKENSIS:-/e/MinGW/w64devkit/bin/makensis}"
+APPICON="${PROJECT_DIR}/resources/desktop-pet.ico"
 INSTALL_DIR="${INSTALL_DIR:-E:\\DesktopPet}"
 
 DO_BUILD=1
@@ -60,9 +61,10 @@ fi
 # NSIS wants Windows-style paths for -D values.
 win_payload="$(cygpath -w "$PAYLOAD" 2>/dev/null || echo "$PAYLOAD")"
 win_out="$(cygpath -w "$OUTFILE" 2>/dev/null || echo "$OUTFILE")"
+win_icon="$(cygpath -w "$APPICON" 2>/dev/null || echo "$APPICON")"
 
 echo "==> compiling installer"
-"$MAKENSIS" -DPAYLOAD="$win_payload" -DOUTFILE="$win_out" \
+"$MAKENSIS" -DPAYLOAD="$win_payload" -DOUTFILE="$win_out" -DAPPICON="$win_icon" \
     "${PROJECT_DIR}/installer/DesktopPet.nsi"
 
 echo "==> built: $OUTFILE"

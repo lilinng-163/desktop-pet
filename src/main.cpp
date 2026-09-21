@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 
 #include "InputSimulator.h"
+#include "AutoStart.h"
 #include "ForegroundWatcher.h"
 #include "MappingEngine.h"
 #include "MappingRule.h"
@@ -17,6 +18,8 @@
 #include "PetWindow.h"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -94,6 +97,7 @@ int runSelfTest()
 {
     QStringList report;
     bool yieldingOk = true;
+    bool autostartPass = true;
     report << QStringLiteral("=== DesktopPet selftest ===");
 
     // --- 1. key name tables -------------------------------------------------
@@ -306,7 +310,52 @@ int runSelfTest()
                   .arg(icon.availableSizes().isEmpty() ? 0
                                                        : icon.availableSizes().first().height());
 
-    // --- 6. paths -----------------------------------------------------------
+    // --- 6. auto-start registry round-trip ---------------------------------
+    // The only way to exercise this without someone clicking the menu.
+    //
+    // It writes HKCU\...\Run\DesktopPet and then puts back what it found.  If
+    // an entry already exists that points somewhere else, the test is skipped
+    // rather than clobbering it -- that entry belongs to another copy.
+    {
+        const QString before = autoStartCommand();
+        const bool wasOn = isAutoStartEnabled();
+        const QString mine = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+
+        QString saved = before;
+        saved.remove(QLatin1Char('"'));
+
+        bool autostartOk = true;
+        if (wasOn || before.isEmpty() || saved.compare(mine, Qt::CaseInsensitive) == 0) {
+            const bool onOk = setAutoStartEnabled(true) && isAutoStartEnabled();
+            const QString written = autoStartCommand();
+            const bool offOk = setAutoStartEnabled(false) && !isAutoStartEnabled();
+
+            // Put it back the way it was.
+            if (wasOn)
+                setAutoStartEnabled(true);
+            const bool restored = (isAutoStartEnabled() == wasOn);
+
+            report << QStringLiteral("  %1 enable writes the entry")
+                          .arg(onOk ? QStringLiteral("[ok]  ") : QStringLiteral("[FAIL]"));
+            report << QStringLiteral("  %1 entry is the quoted exe path (%2)")
+                          .arg(written.contains(mine, Qt::CaseInsensitive)
+                                   ? QStringLiteral("[ok]  ") : QStringLiteral("[FAIL]"),
+                               written);
+            report << QStringLiteral("  %1 disable removes it")
+                          .arg(offOk ? QStringLiteral("[ok]  ") : QStringLiteral("[FAIL]"));
+            report << QStringLiteral("  %1 original state restored")
+                          .arg(restored ? QStringLiteral("[ok]  ") : QStringLiteral("[FAIL]"));
+            autostartOk = onOk && offOk && restored && written.contains(mine, Qt::CaseInsensitive);
+        } else {
+            report << QStringLiteral("  [--]  skipped: an entry for another copy exists (%1)")
+                          .arg(before);
+        }
+        report << QStringLiteral("auto-start round-trip: %1")
+                      .arg(autostartOk ? QStringLiteral("OK") : QStringLiteral("FAILED"));
+        autostartPass = autostartOk;
+    }
+
+    // --- 7. paths -----------------------------------------------------------
     report << QStringLiteral("config dir: %1")
                   .arg(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
 
@@ -324,7 +373,7 @@ int runSelfTest()
     for (const QString &line : report)
         writeLine(line);
 
-    const bool pass = roundTripOk && jsonOk && matchingOk && yieldingOk
+    const bool pass = roundTripOk && jsonOk && matchingOk && yieldingOk && autostartPass
                        && moved && movedBack && !icon.isNull();
     writeLine(QStringLiteral("RESULT: %1").arg(pass ? QStringLiteral("PASS") : QStringLiteral("FAIL")));
     return pass ? 0 : 1;
@@ -408,6 +457,97 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
     return 0;
 }
 
+// Writes a multi-resolution .ico of the cat.
+//
+// Windows wants BMP frames for the small sizes and a PNG frame at 256, so both
+// are produced: a PNG-only icon is accepted but Explorer falls back to a
+// blurry generic glyph in the taskbar and the small list views.
+static bool writeIco(const QString &path)
+{
+    const QList<int> sizes = {16, 24, 32, 48, 64, 128, 256};
+
+    QList<QByteArray> frames;
+    for (int s : sizes) {
+        const QImage img = PetRenderer::makeIcon(s).pixmap(s, s)
+                               .toImage().convertToFormat(QImage::Format_ARGB32);
+        if (img.isNull()) {
+            writeLine(QStringLiteral("icon: could not render %1 px").arg(s));
+            return false;
+        }
+
+        if (s >= 256) {
+            QByteArray png;
+            QBuffer buf(&png);
+            buf.open(QIODevice::WriteOnly);
+            img.save(&buf, "PNG");
+            frames.append(png);
+            continue;
+        }
+
+        // BMP frame: 40-byte header, BGRA pixels bottom-up, then a 1bpp AND
+        // mask -- which every renderer still expects even though 32bpp pixels
+        // carry their own alpha.
+        const int w = s;
+        const int h = s;
+        const int maskStride = ((w + 31) / 32) * 4;
+
+        QByteArray frame;
+        {
+            QDataStream out(&frame, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out << quint32(40) << qint32(w) << qint32(h * 2)
+                << quint16(1) << quint16(32) << quint32(0)
+                << quint32(w * h * 4 + maskStride * h)
+                << qint32(0) << qint32(0) << quint32(0) << quint32(0);
+        }
+        for (int y = h - 1; y >= 0; --y) {
+            const QRgb *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const QRgb c = row[x];
+                frame.append(char(qBlue(c)));
+                frame.append(char(qGreen(c)));
+                frame.append(char(qRed(c)));
+                frame.append(char(qAlpha(c)));
+            }
+        }
+        frame.append(QByteArray(maskStride * h, char(0)));
+        frames.append(frame);
+    }
+
+    QByteArray dir;
+    {
+        QDataStream out(&dir, QIODevice::WriteOnly);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out << quint16(0) << quint16(1) << quint16(frames.size());
+
+        quint32 offset = quint32(6 + 16 * frames.size());
+        for (int i = 0; i < sizes.size(); ++i) {
+            const int s = sizes.at(i);
+            out << quint8(s >= 256 ? 0 : s)  // 0 means 256 in the ICO header
+                << quint8(s >= 256 ? 0 : s)
+                << quint8(0) << quint8(0)
+                << quint16(1) << quint16(32)
+                << quint32(frames.at(i).size())
+                << quint32(offset);
+            offset += quint32(frames.at(i).size());
+        }
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        writeLine(QStringLiteral("icon: could not write %1").arg(path));
+        return false;
+    }
+    file.write(dir);
+    for (const QByteArray &f : frames)
+        file.write(f);
+    file.close();
+
+    writeLine(QStringLiteral("icon: wrote %1 (%2 frames, %3 bytes)")
+                  .arg(path).arg(frames.size()).arg(QFileInfo(path).size()));
+    return true;
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -423,6 +563,14 @@ int main(int argc, char *argv[])
 
     if (arguments.contains(QStringLiteral("--selftest")))
         return runSelfTest();
+
+    if (arguments.contains(QStringLiteral("--icon"))) {
+        const int at = arguments.indexOf(QStringLiteral("--icon"));
+        const bool hasPath = (at + 1 < arguments.size())
+                             && !arguments.at(at + 1).startsWith(QLatin1Char('-'));
+        return writeIco(hasPath ? arguments.at(at + 1)
+                                : QStringLiteral("desktop-pet.ico")) ? 0 : 1;
+    }
 
     if (arguments.contains(QStringLiteral("--render"))) {
         const int at = arguments.indexOf(QStringLiteral("--render"));
