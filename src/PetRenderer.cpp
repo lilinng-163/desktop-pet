@@ -3,10 +3,12 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPolygonF>
+#include <QRadialGradient>
 #include <QTransform>
 
 #include <cmath>
@@ -247,9 +249,12 @@ struct Palette {
     // real cat.
     QColor body;
     QColor bodyShade;
+    QColor bodyLight;
     QColor white;
     QColor stripe;
     QColor eye;
+    QColor accent;
+    QColor accentShade;
 
     QColor plate;
     QColor cap;
@@ -264,18 +269,21 @@ struct Palette {
     explicit Palette(const QColor &base)
         : body(base)
         , bodyShade(shade(base, -44))
+        , bodyLight(shade(base, 22))
         , white(QColor(0xF7, 0xFA, 0xFF))
         , stripe(shade(base, -52))
         , eye(QColor(0x24, 0x38, 0x4C))
+        , accent(QColor(0xFF, 0x9B, 0x70))
+        , accentShade(QColor(0xD9, 0x6F, 0x4B))
         , plate(QColor(0xC3, 0xC8, 0xD3))
         , cap(QColor(0xFB, 0xFC, 0xFE))
-        , capPress(base)
-        , capPressWall(shade(base, -46))
+        , capPress(accent)
+        , capPressWall(accentShade)
         , capWall(QColor(0xAC, 0xB2, 0xBE))
         , legend(QColor(0x3B, 0x46, 0x57))
-        , legendPress(QColor(0xF4, 0xF8, 0xFF))
-        , pad(QColor(0xB4, 0xB8, 0xC3))
-        , padStitch(QColor(0x9A, 0x9E, 0xAA))
+        , legendPress(QColor(0xFF, 0xFF, 0xFF))
+        , pad(QColor(0xB9, 0xC3, 0xD1))
+        , padStitch(QColor(0x8D, 0x9A, 0xAC))
     {
     }
 };
@@ -330,6 +338,13 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
 {
     QPainterPath plate;
     plate.addRoundedRect(QRectF(-1.7, -1.7, kBoardW + 3.4, kBoardH + 3.4), 3.0, 3.0);
+
+    // A small cast shadow anchors the keyboard to the desk without outlining
+    // every key.  It deliberately follows the keyboard's own perspective.
+    QColor shadow(0x24, 0x38, 0x4C, 44);
+    p.setPen(Qt::NoPen);
+    p.setBrush(shadow);
+    p.drawPath(plate.translated(0.0, 5.0));
     drawExtruded(p, plate, 3.0, pal.plate, pal.capWall);
 
     QFont font;
@@ -381,6 +396,10 @@ void drawMousePad(QPainter &p, const Palette &pal)
 {
     QPainterPath face;
     face.addRoundedRect(QRectF(0.0, 0.0, kPadW, kPadH), 5.0, 5.0);
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x24, 0x38, 0x4C, 38));
+    p.drawPath(face.translated(0.0, 4.6));
     drawExtruded(p, face, 2.6, pal.pad, pal.padStitch);
 
     p.setBrush(Qt::NoBrush);
@@ -422,6 +441,9 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
     const QPainterPath body = mouseBodyPath(at);
     const QRectF box = body.boundingRect();
 
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x24, 0x38, 0x4C, 48));
+    p.drawPath(body.translated(0.0, kMouseDepth + 1.2));
     drawExtruded(p, body, kMouseDepth, pal.cap, pal.capWall);
 
     const qreal wheelHalfW = 2.1;
@@ -434,7 +456,7 @@ void drawMouse(QPainter &p, const PetFrame &f, const Palette &pal, const QPointF
                           box.right() - cx - wheelHalfW, buttonH);
 
     p.save();
-    p.setClipPath(body);
+    p.setClipPath(body, Qt::IntersectClip);
     p.setPen(Qt::NoPen);
     p.setBrush(pal.cap);
     p.drawRect(leftCap);
@@ -472,6 +494,20 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     p.setPen(Qt::NoPen);
     p.setBrush(pal.body);
     p.drawPath(body);
+
+    // One broad light pass gives the otherwise flat silhouette volume while
+    // preserving the clean, outline-free Bongo Cat language.
+    p.save();
+    p.setClipPath(body, Qt::IntersectClip);
+    QRadialGradient light(QPointF(104.0, 38.0), 96.0);
+    light.setColorAt(0.0, QColor(pal.bodyLight.red(), pal.bodyLight.green(),
+                                pal.bodyLight.blue(), 118));
+    light.setColorAt(0.68, QColor(pal.body.red(), pal.body.green(), pal.body.blue(), 12));
+    light.setColorAt(1.0, QColor(pal.bodyShade.red(), pal.bodyShade.green(),
+                                pal.bodyShade.blue(), 58));
+    p.setBrush(light);
+    p.drawRect(body.boundingRect());
+    p.restore();
 
     // Inner ears, in white: with no outline left, this is what keeps the ears
     // from reading as two plain bumps on the skull.
@@ -571,8 +607,18 @@ void drawPaw(QPainter &p, const QPointF &c, qreal press, const Palette &pal,
     const qreal r = 8.6 * scale * (1.0 + press * 0.07);
 
     p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0x24, 0x38, 0x4C, int(42 - press * 12.0)));
+    p.drawEllipse(QPointF(at.x() + 0.8 * scale, at.y() + 2.5 * scale),
+                  r * 1.02, r * 0.94);
     p.setBrush(pal.body);
     p.drawEllipse(at, r, r);
+
+    // A quiet highlight makes the paw feel like part of the same softly lit
+    // body instead of a flat blue token placed over the keyboard.
+    p.setBrush(QColor(pal.bodyLight.red(), pal.bodyLight.green(),
+                      pal.bodyLight.blue(), 76));
+    p.drawEllipse(QPointF(at.x() - r * 0.22, at.y() - r * 0.28),
+                  r * 0.46, r * 0.30);
 
     // Two creases dividing the front of the paw into three toes.  Faint enough
     // to read as form rather than as lines.
@@ -616,13 +662,45 @@ void drawBubble(QPainter &p, const PetFrame &f)
     tail.closeSubpath();
 
     const int alpha = int(242.0 * f.bubbleOpacity);
-    p.setPen(QPen(QColor(0x8A, 0x6A, 0x4A, alpha), 1.1));
+    p.setPen(QPen(QColor(0x4C, 0x79, 0xB5, alpha), 1.1));
     p.setBrush(QColor(0xFF, 0xFF, 0xFF, alpha));
     p.drawPath(box.united(tail));
 
-    p.setPen(QColor(0x4A, 0x36, 0x28, alpha));
+    p.setPen(QColor(0x24, 0x38, 0x4C, alpha));
     p.setFont(font);
     p.drawText(QRectF(x, y, w, h), Qt::AlignCenter, text);
+}
+
+void drawDeskAtmosphere(QPainter &p)
+{
+    // The real window remains transparent.  This narrow translucent wash only
+    // gives the three desk objects a shared plane, so they do not float as
+    // unrelated stickers over bright or busy wallpapers.
+    QPainterPath plane;
+    plane.moveTo(kEdgeLx, kEdgeLy - 1.0);
+    plane.lineTo(kEdgeRx, kEdgeRy - 1.0);
+    plane.lineTo(kCanvasW + 10.0, kCanvasH + 8.0);
+    plane.lineTo(-10.0, kCanvasH + 8.0);
+    plane.closeSubpath();
+
+    QLinearGradient wash(0.0, kEdgeLy, 0.0, kCanvasH);
+    wash.setColorAt(0.0, QColor(0xF5, 0xF8, 0xFC, 54));
+    wash.setColorAt(0.72, QColor(0xE5, 0xEB, 0xF3, 38));
+    wash.setColorAt(1.0, QColor(0xD7, 0xE0, 0xEC, 0));
+    p.setPen(Qt::NoPen);
+    p.setBrush(wash);
+    p.drawPath(plane);
+
+    // A single back-edge cue is enough to explain the perspective, and stays
+    // subtle enough not to become a bar across the desktop.
+    QLinearGradient edge(kEdgeLx, kEdgeLy, kEdgeRx, kEdgeRy);
+    edge.setColorAt(0.0, QColor(0x4C, 0x79, 0xB5, 0));
+    edge.setColorAt(0.18, QColor(0x4C, 0x79, 0xB5, 54));
+    edge.setColorAt(0.82, QColor(0x4C, 0x79, 0xB5, 54));
+    edge.setColorAt(1.0, QColor(0x4C, 0x79, 0xB5, 0));
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QBrush(edge), 1.15));
+    p.drawLine(QPointF(kEdgeLx, kEdgeLy), QPointF(kEdgeRx, kEdgeRy));
 }
 
 } // namespace
@@ -685,6 +763,7 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     const Palette pal(frame.body);
 
     // --- 1. desk edge ------------------------------------------------------
+    drawDeskAtmosphere(painter);
 
     // --- 2. hardware on the desk ------------------------------------------
     painter.save();
