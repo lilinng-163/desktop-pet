@@ -31,6 +31,12 @@ enum class Mood {
     Surprised,  // poked
 };
 
+enum class KeyboardStyle {
+    Wasd = 0, // compact game cluster beside the mouse
+    Left = 1, // main typing block without the arrow island
+    Full = 2, // current full keyboard
+};
+
 // One frame's worth of state.  The window derives this from the input it has
 // seen and the elapsed time; the renderer is a pure function of it.
 struct PetFrame {
@@ -40,6 +46,7 @@ struct PetFrame {
     QPointF gaze;         // -1..1 pupil offset, follows the real cursor
     Mood    mood   = Mood::Idle;
     QColor  body   = QColor(0x7C, 0xA9, 0xE3); // blue, halfway to white
+    KeyboardStyle keyboardStyle = KeyboardStyle::Full;
 
     // --- what the user is doing right now ---------------------------------
     QSet<quint32> pressedKeys;               // virtual keys currently down
@@ -72,10 +79,10 @@ public:
 
     // Desk-surface geometry the window needs in order to drive the paws and
     // the mouse.  All of it is in the same unit space that PetFrame carries.
-    static QPointF keyCentre(quint32 vk);
-    static bool    hasKey(quint32 vk);
+    static QPointF keyCentre(KeyboardStyle style, quint32 vk);
+    static bool    hasKey(KeyboardStyle style, quint32 vk);
     // Where the left paw rests when nothing is held down.
-    static QPointF leftPawRestPosition();
+    static QPointF leftPawRestPosition(KeyboardStyle style);
     // The area the mouse's centre may occupy on its pad.  The window maps the
     // real cursor's normalised screen position onto this rectangle.
     static QRectF  mouseTravelRect();

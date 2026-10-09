@@ -481,6 +481,15 @@ int runSelfTest()
                                                        : icon.availableSizes().first().width())
                   .arg(icon.availableSizes().isEmpty() ? 0
                                                        : icon.availableSizes().first().height());
+    const bool keyboardLayoutsOk =
+        PetRenderer::hasKey(KeyboardStyle::Wasd, 0x57)
+        && !PetRenderer::hasKey(KeyboardStyle::Wasd, 0x50)
+        && PetRenderer::hasKey(KeyboardStyle::Left, 0x50)
+        && !PetRenderer::hasKey(KeyboardStyle::Left, 0x25)
+        && PetRenderer::hasKey(KeyboardStyle::Full, 0x25);
+    report << QStringLiteral("keyboard styles: %1")
+                  .arg(keyboardLayoutsOk ? QStringLiteral("OK")
+                                         : QStringLiteral("FAILED"));
 
     // --- 6. auto-start registry round-trip ---------------------------------
     // The only way to exercise this without someone clicking the menu.
@@ -546,7 +555,7 @@ int runSelfTest()
         writeLine(line);
 
     const bool pass = roundTripOk && jsonOk && matchingOk && yieldingOk && autostartPass
-                       && moved && movedBack && !icon.isNull();
+                       && moved && movedBack && !icon.isNull() && keyboardLayoutsOk;
     writeLine(QStringLiteral("RESULT: %1").arg(pass ? QStringLiteral("PASS") : QStringLiteral("FAIL")));
     return pass ? 0 : 1;
 }
@@ -558,7 +567,8 @@ int runSelfTest()
 // and paw states can be inspected at all, since the live hook deliberately
 // ignores the synthesised events a test would have to use to drive it.
 static int renderToFile(const QString &path, const QString &keys, const QString &buttons,
-                        const QString &bg, const QString &mouseNx)
+                        const QString &bg, const QString &mouseNx,
+                        const QString &keyboardName)
 {
     const int factor = 3;
     const QSize canvas = PetRenderer::canvasUnits();
@@ -569,9 +579,21 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
     pixmap.fill(bg.isEmpty() ? QColor(Qt::transparent) : QColor(bg));
 
     PetFrame frame;
+    const QString keyboard = keyboardName.trimmed().toLower();
+    if (keyboard.isEmpty() || keyboard == QStringLiteral("full"))
+        frame.keyboardStyle = KeyboardStyle::Full;
+    else if (keyboard == QStringLiteral("left"))
+        frame.keyboardStyle = KeyboardStyle::Left;
+    else if (keyboard == QStringLiteral("wasd"))
+        frame.keyboardStyle = KeyboardStyle::Wasd;
+    else {
+        writeLine(QStringLiteral("render: unknown keyboard style '%1' (use wasd, left or full)")
+                      .arg(keyboardName));
+        return 2;
+    }
     frame.time = 0.4;
     frame.mood = Mood::Idle;
-    frame.leftPaw = PetRenderer::leftPawRestPosition();
+    frame.leftPaw = PetRenderer::leftPawRestPosition(frame.keyboardStyle);
     frame.mousePos = PetRenderer::mouseRestPosition();
     frame.blink = 0.0;
 
@@ -581,12 +603,12 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
         for (const QString &raw : names) {
             bool ok = false;
             const quint32 vk = vkFromName(raw.trimmed(), &ok);
-            if (!ok || !PetRenderer::hasKey(vk)) {
+            if (!ok || !PetRenderer::hasKey(frame.keyboardStyle, vk)) {
                 writeLine(QStringLiteral("render: unknown key name '%1'").arg(raw.trimmed()));
                 return 2;
             }
             frame.pressedKeys.insert(vk);
-            frame.leftPaw = PetRenderer::keyCentre(vk); // reach for the last one
+            frame.leftPaw = PetRenderer::keyCentre(frame.keyboardStyle, vk); // reach for the last one
         }
         frame.leftPawPress = 1.0;
     }
@@ -795,7 +817,10 @@ int main(int argc, char *argv[])
         const int mAt = arguments.indexOf(QStringLiteral("--mouse"));
         const QString mouseNx = (mAt >= 0 && mAt + 1 < arguments.size())
                                     ? arguments.at(mAt + 1) : QString();
-        return renderToFile(path, keys, buttons, bg, mouseNx);
+        const int keyboardAt = arguments.indexOf(QStringLiteral("--keyboard"));
+        const QString keyboard = (keyboardAt >= 0 && keyboardAt + 1 < arguments.size())
+                                     ? arguments.at(keyboardAt + 1) : QString();
+        return renderToFile(path, keys, buttons, bg, mouseNx, keyboard);
     }
 
     if (arguments.contains(QStringLiteral("--render-settings"))) {

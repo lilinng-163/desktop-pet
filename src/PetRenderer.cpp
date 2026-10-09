@@ -91,31 +91,93 @@ constexpr qreal kKeyPitch = 8.1;
 constexpr qreal kKeyGap   = 0.95;
 constexpr qreal kKeyDepth = 1.15;
 
-constexpr qreal kBoardW = kBoardUnits * kKeyPitch - kKeyGap;
-constexpr qreal kBoardH = kRowCount * kKeyPitch - kKeyGap;
+struct KeyboardView {
+    const QVector<KeyCap> *caps;
+    qreal units;
+    int rows;
+    QRectF deskRect;
+};
 
-// Where the keyboard sits on the desk.  Pushed right of the pad, which grew so
-// the mouse has somewhere to travel.
-constexpr qreal kKbX = 62.0;
-constexpr qreal kKbY = 4.0;
-constexpr qreal kKbW = 138.0;
-constexpr qreal kKbH = 38.0;
-
-QTransform boardTransform()
+const QVector<KeyCap> &wasdCaps()
 {
-    static const QTransform transform = [] {
-        QTransform place;
-        // A 180 degree turn about the board's centre: board (0,0), the typist's
-        // Esc corner, arrives at the desk's near-right.
-        place.translate(kKbX + kKbW, kKbY + kKbH);
-        place.rotate(180.0);
-        place.scale(kKbW / kBoardW, kKbH / kBoardH);
-        // Qt composes row-vectors: `a * b` applies a first.  The board has to
-        // reach desk space before the desk reaches the canvas, so the desk
-        // transform goes on the right.
-        return place * deskTransform();
+    // A tight four-row cluster: the keys a left hand can naturally reach while
+    // the other hand stays on the mouse.  Positions are local to this view so
+    // it gets a fitted plate instead of leaving an empty full-keyboard shell.
+    static const QVector<KeyCap> caps = {
+        {0x09, 0, 0.00, 1.25, "Tab",   nullptr},
+        {0x51, 0, 1.25, 1.00, "Q",     nullptr},
+        {0x57, 0, 2.25, 1.00, "W",     nullptr},
+        {0x45, 0, 3.25, 1.00, "E",     nullptr},
+        {0x52, 0, 4.25, 1.00, "R",     nullptr},
+        {0x14, 1, 0.00, 1.25, "Caps",  nullptr},
+        {0x41, 1, 1.25, 1.00, "A",     nullptr},
+        {0x53, 1, 2.25, 1.00, "S",     nullptr},
+        {0x44, 1, 3.25, 1.00, "D",     nullptr},
+        {0x46, 1, 4.25, 1.00, "F",     nullptr},
+        {0xA0, 2, 0.00, 1.25, "Shift", nullptr},
+        {0x5A, 2, 1.25, 1.00, "Z",     nullptr},
+        {0x58, 2, 2.25, 1.00, "X",     nullptr},
+        {0x43, 2, 3.25, 1.00, "C",     nullptr},
+        {0x56, 2, 4.25, 1.00, "V",     nullptr},
+        {0xA2, 3, 0.00, 1.25, "Ctrl",  nullptr},
+        {0xA4, 3, 1.25, 1.25, "Alt",   nullptr},
+        {0x20, 3, 2.50, 2.75, "Space", nullptr},
+    };
+    return caps;
+}
+
+const QVector<KeyCap> &leftBlockCaps()
+{
+    static const QVector<KeyCap> caps = [] {
+        QVector<KeyCap> result;
+        for (const KeyCap &cap : keyCaps()) {
+            if (cap.x < kAlnumBlockUnits)
+                result.append(cap);
+        }
+        return result;
     }();
-    return transform;
+    return caps;
+}
+
+KeyboardView keyboardView(KeyboardStyle style)
+{
+    switch (style) {
+    case KeyboardStyle::Wasd:
+        return {&wasdCaps(), 5.25, 4, QRectF(103.0, 3.0, 52.0, 39.0)};
+    case KeyboardStyle::Left:
+        return {&leftBlockCaps(), kAlnumBlockUnits, kRowCount,
+                QRectF(66.0, 4.0, 134.0, 38.0)};
+    case KeyboardStyle::Full:
+    default:
+        return {&keyCaps(), kBoardUnits, kRowCount,
+                QRectF(62.0, 4.0, 138.0, 38.0)};
+    }
+}
+
+qreal boardWidth(const KeyboardView &view)
+{
+    return view.units * kKeyPitch - kKeyGap;
+}
+
+qreal boardHeight(const KeyboardView &view)
+{
+    return view.rows * kKeyPitch - kKeyGap;
+}
+
+QTransform boardTransform(KeyboardStyle style)
+{
+    const KeyboardView view = keyboardView(style);
+    QTransform place;
+    // A 180 degree turn about the board's centre: board (0,0), the typist's
+    // upper-left corner, arrives at the desk's near-right.
+    place.translate(view.deskRect.right(), view.deskRect.bottom());
+    place.rotate(180.0);
+    place.scale(view.deskRect.width() / boardWidth(view),
+                view.deskRect.height() / boardHeight(view));
+    // Qt composes row-vectors: `a * b` applies a first.  The board has to
+    // reach desk space before the desk reaches the canvas, so the desk
+    // transform goes on the right.
+    return place * deskTransform();
 }
 
 // ---------------------------------------------------------------------------
@@ -316,18 +378,40 @@ QRectF capRect(const KeyCap &cap)
                   cap.w * kKeyPitch - kKeyGap, kKeyPitch - kKeyGap);
 }
 
-const QHash<quint32, QPointF> &keyCentreMap()
+const QHash<quint32, QPointF> &keyCentreMap(KeyboardStyle style)
 {
-    static const QHash<quint32, QPointF> map = [] {
+    static const QHash<quint32, QPointF> wasd = [] {
         QHash<quint32, QPointF> m;
-        for (const KeyCap &cap : keyCaps()) {
+        for (const KeyCap &cap : wasdCaps()) {
             if (cap.vk == 0)
                 continue;
             m.insert(cap.vk, capRect(cap).center());
         }
         return m;
     }();
-    return map;
+    static const QHash<quint32, QPointF> left = [] {
+        QHash<quint32, QPointF> m;
+        for (const KeyCap &cap : leftBlockCaps()) {
+            if (cap.vk != 0)
+                m.insert(cap.vk, capRect(cap).center());
+        }
+        return m;
+    }();
+    static const QHash<quint32, QPointF> full = [] {
+        QHash<quint32, QPointF> m;
+        for (const KeyCap &cap : keyCaps()) {
+            if (cap.vk != 0)
+                m.insert(cap.vk, capRect(cap).center());
+        }
+        return m;
+    }();
+
+    switch (style) {
+    case KeyboardStyle::Wasd: return wasd;
+    case KeyboardStyle::Left: return left;
+    case KeyboardStyle::Full:
+    default:                  return full;
+    }
 }
 
 } // namespace
@@ -340,8 +424,11 @@ namespace {
 
 void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
 {
+    const KeyboardView view = keyboardView(f.keyboardStyle);
     QPainterPath plate;
-    plate.addRoundedRect(QRectF(-1.7, -1.7, kBoardW + 3.4, kBoardH + 3.4), 3.0, 3.0);
+    plate.addRoundedRect(QRectF(-1.7, -1.7,
+                                boardWidth(view) + 3.4,
+                                boardHeight(view) + 3.4), 3.0, 3.0);
 
     // A small cast shadow anchors the keyboard to the desk without outlining
     // every key.  It deliberately follows the keyboard's own perspective.
@@ -354,7 +441,7 @@ void drawKeyboard(QPainter &p, const PetFrame &f, const Palette &pal)
     QFont font;
     font.setBold(true);
 
-    for (const KeyCap &cap : keyCaps()) {
+    for (const KeyCap &cap : *view.caps) {
         const QRectF r = capRect(cap);
         const bool down = (cap.vk != 0) && f.pressedKeys.contains(cap.vk);
 
@@ -715,21 +802,21 @@ QSize PetRenderer::canvasUnits()
     return QSize(int(kCanvasW), int(kCanvasH));
 }
 
-bool PetRenderer::hasKey(quint32 vk)
+bool PetRenderer::hasKey(KeyboardStyle style, quint32 vk)
 {
-    return keyCentreMap().contains(vk);
+    return keyCentreMap(style).contains(vk);
 }
 
-QPointF PetRenderer::keyCentre(quint32 vk)
+QPointF PetRenderer::keyCentre(KeyboardStyle style, quint32 vk)
 {
-    return keyCentreMap().value(vk, leftPawRestPosition());
+    return keyCentreMap(style).value(vk, leftPawRestPosition(style));
 }
 
-QPointF PetRenderer::leftPawRestPosition()
+QPointF PetRenderer::leftPawRestPosition(KeyboardStyle style)
 {
-    // Resting on the home row under the F key, which is where a left hand
-    // would sit.
-    return keyCentreMap().value(0x46, QPointF(45.5, 2.5 * kKeyPitch));
+    // The compact board rests on W; wider boards keep the familiar home-row F.
+    const quint32 home = style == KeyboardStyle::Wasd ? 0x57 : 0x46;
+    return keyCentreMap(style).value(home, QPointF(2.75 * kKeyPitch, 1.5 * kKeyPitch));
 }
 
 QRectF PetRenderer::mouseTravelRect()
@@ -774,12 +861,12 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     painter.restore();
 
     painter.save();
-    painter.setWorldTransform(boardTransform(), true);
+    painter.setWorldTransform(boardTransform(frame.keyboardStyle), true);
     drawKeyboard(painter, frame, pal);
     painter.restore();
 
     // --- 3. where the paws land, in canvas space ---------------------------
-    const QPointF keyPawAt = boardTransform().map(frame.leftPaw);
+    const QPointF keyPawAt = boardTransform(frame.keyboardStyle).map(frame.leftPaw);
     const QPointF mousePawAt = padTransform().map(frame.mousePos);
 
     // --- 4. the cat --------------------------------------------------------

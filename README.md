@@ -154,6 +154,7 @@ E:\demo\desktop-pet  --Junction-->  E:\demo\桌宠
 * **全屏时自动隐藏（编辑器/终端除外）** —— 默认开启，见下
 * **开机自动启动** —— 勾选即写 HKCU 的 Run 项，和「任务管理器 → 启动」是同一处
 * **窗口置顶**、**鼠标穿透**（点击不挡住下层窗口）
+* **键盘样式** —— 游戏区（WASD + 鼠标）/ 主键区（无方向键）/ 完整键盘；会记住选择
 * **显示大小** —— 小 / 中 / 大（默认小）
 * **关于** / **退出**
 
@@ -172,6 +173,7 @@ build/bin/DesktopPet.exe --selftest                       # 自检，退出码 0
 build/bin/DesktopPet.exe --render out.png                 # 离屏渲染一张场景图
 build/bin/DesktopPet.exe --render out.png --keys "C,A,T,Space" --buttons "left,right"
 build/bin/DesktopPet.exe --render out.png --bg "#E8EAF0"   # 在浅色底上验收对比度
+build/bin/DesktopPet.exe --render out.png --keyboard wasd # wasd / left / full 三种键盘
 build/bin/DesktopPet.exe --render-settings settings.png   # 离屏渲染规则窗口，检查界面样式
 ```
 

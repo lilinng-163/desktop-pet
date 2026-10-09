@@ -18,6 +18,7 @@
 #include <QWidget>
 
 class QMenu;
+class QActionGroup;
 class QSystemTrayIcon;
 class QTimer;
 
@@ -68,6 +69,7 @@ private:
     void setClickThrough(bool on);
     void setAlwaysOnTop(bool on);
     void setMappingEnabled(bool on);
+    void setKeyboardStyle(KeyboardStyle style);
     void setScalePercent(int percent);
     void openRuleEditor();
     void resetRules();
@@ -101,6 +103,7 @@ private:
     QAction *m_actClickThru = nullptr;
     QAction *m_actOnTop     = nullptr;
     QAction *m_actVisible   = nullptr;
+    QActionGroup *m_keyboardStyleGroup = nullptr;
 
     QElapsedTimer m_clock;
     qint64        m_lastTick = 0;
@@ -143,6 +146,7 @@ private:
     bool m_alwaysOnTop  = true;
     bool m_mappingsOn   = false; // the remapper is opt-in
     bool m_autoHideFullscreen = true;
+    KeyboardStyle m_keyboardStyle = KeyboardStyle::Full;
     QStringList m_typingApps;
 
     // "The user wants the pet on screen" and "the pet is actually on screen"

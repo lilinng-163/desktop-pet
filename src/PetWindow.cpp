@@ -118,7 +118,8 @@ PetWindow::PetWindow(QWidget *parent)
     m_mouseTravel = PetRenderer::mouseTravelRect();
     m_mousePos = PetRenderer::mouseRestPosition();
 
-    m_leftPawPos = PetRenderer::leftPawRestPosition();
+    m_frame.keyboardStyle = m_keyboardStyle;
+    m_leftPawPos = PetRenderer::leftPawRestPosition(m_keyboardStyle);
     m_leftPawTarget = m_leftPawPos;
 
     buildMenu();
@@ -359,6 +360,13 @@ void PetWindow::loadConfig()
     m_autoHideFullscreen =
         root.value(QStringLiteral("autoHideFullscreen")).toBool(true);
 
+    const int keyboardStyle = root.value(QStringLiteral("keyboardStyle"))
+                                  .toInt(int(KeyboardStyle::Full));
+    if (keyboardStyle >= int(KeyboardStyle::Wasd)
+        && keyboardStyle <= int(KeyboardStyle::Full)) {
+        m_keyboardStyle = KeyboardStyle(keyboardStyle);
+    }
+
     m_typingApps = defaultTypingApps();
     const QJsonArray apps = root.value(QStringLiteral("typingApps")).toArray();
     for (const QJsonValue &value : apps) {
@@ -396,6 +404,7 @@ void PetWindow::saveConfig()
     root.insert(QStringLiteral("alwaysOnTop"), m_alwaysOnTop);
     root.insert(QStringLiteral("mappingsEnabled"), m_mappingsOn);
     root.insert(QStringLiteral("autoHideFullscreen"), m_autoHideFullscreen);
+    root.insert(QStringLiteral("keyboardStyle"), int(m_keyboardStyle));
     root.insert(QStringLiteral("typingApps"), QJsonArray::fromStringList(m_typingApps));
     root.insert(QStringLiteral("posX"), pos().x());
     root.insert(QStringLiteral("posY"), pos().y());
@@ -426,15 +435,19 @@ void PetWindow::onKeyActivity(quint32 vk, bool down)
         m_pressOrder.append(vk);
 
         // Only keys that are actually on the drawn board can be reached.
-        if (PetRenderer::hasKey(vk))
-            m_leftPawTarget = PetRenderer::keyCentre(vk);
+        if (PetRenderer::hasKey(m_keyboardStyle, vk))
+            m_leftPawTarget = PetRenderer::keyCentre(m_keyboardStyle, vk);
     } else {
         m_pressedKeys.remove(vk);
         m_pressOrder.removeAll(vk);
+        while (!m_pressOrder.isEmpty()
+               && !PetRenderer::hasKey(m_keyboardStyle, m_pressOrder.last())) {
+            m_pressOrder.removeLast();
+        }
         if (m_pressOrder.isEmpty())
-            m_leftPawTarget = PetRenderer::leftPawRestPosition();
+            m_leftPawTarget = PetRenderer::leftPawRestPosition(m_keyboardStyle);
         else
-            m_leftPawTarget = PetRenderer::keyCentre(m_pressOrder.last());
+            m_leftPawTarget = PetRenderer::keyCentre(m_keyboardStyle, m_pressOrder.last());
     }
 }
 
@@ -548,6 +561,25 @@ void PetWindow::buildMenu()
     m_actClickThru->setCheckable(true);
     connect(m_actClickThru, &QAction::toggled, this, &PetWindow::setClickThrough);
 
+    QMenu *keyboardMenu = m_menu->addMenu(QStringLiteral("键盘样式"));
+    m_keyboardStyleGroup = new QActionGroup(keyboardMenu);
+    m_keyboardStyleGroup->setExclusive(true);
+    const struct { KeyboardStyle style; const char *label; } styles[] = {
+        {KeyboardStyle::Wasd, "游戏区（WASD + 鼠标）"},
+        {KeyboardStyle::Left, "主键区（无方向键）"},
+        {KeyboardStyle::Full, "完整键盘"},
+    };
+    for (const auto &entry : styles) {
+        QAction *action = keyboardMenu->addAction(QString::fromUtf8(entry.label));
+        action->setCheckable(true);
+        action->setData(int(entry.style));
+        action->setChecked(entry.style == m_keyboardStyle);
+        m_keyboardStyleGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, action] {
+            setKeyboardStyle(KeyboardStyle(action->data().toInt()));
+        });
+    }
+
     QMenu *sizeMenu = m_menu->addMenu(QStringLiteral("显示大小"));
     auto *group = new QActionGroup(sizeMenu);
     group->setExclusive(true);
@@ -608,6 +640,13 @@ void PetWindow::syncMenuState()
     m_actClickThru->setChecked(m_clickThrough);
     m_actOnTop->setChecked(m_alwaysOnTop);
     m_actVisible->setChecked(m_userWantsVisible);
+
+    if (m_keyboardStyleGroup) {
+        for (QAction *action : m_keyboardStyleGroup->actions()) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(action->data().toInt() == int(m_keyboardStyle));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -621,6 +660,38 @@ void PetWindow::setMappingEnabled(bool on)
     say(on ? QStringLiteral("改键已开启") : QStringLiteral("改键已关闭"), 1300);
     saveConfig();
     syncMenuState();
+}
+
+void PetWindow::setKeyboardStyle(KeyboardStyle style)
+{
+    if (style == m_keyboardStyle)
+        return;
+
+    m_keyboardStyle = style;
+    const QPointF rest = PetRenderer::leftPawRestPosition(style);
+    m_leftPawPos = rest;
+    m_leftPawTarget = rest;
+
+    for (auto it = m_pressOrder.begin(); it != m_pressOrder.end();) {
+        if (!PetRenderer::hasKey(style, *it))
+            it = m_pressOrder.erase(it);
+        else
+            ++it;
+    }
+    if (!m_pressOrder.isEmpty()) {
+        m_leftPawTarget = PetRenderer::keyCentre(style, m_pressOrder.last());
+        m_leftPawPos = m_leftPawTarget;
+    }
+
+    const QString label = style == KeyboardStyle::Wasd
+                              ? QStringLiteral("切到 WASD 游戏区啦")
+                          : style == KeyboardStyle::Left
+                              ? QStringLiteral("切到主键区啦")
+                              : QStringLiteral("完整键盘回来啦");
+    say(label, 1500);
+    saveConfig();
+    syncMenuState();
+    update();
 }
 
 void PetWindow::setClickThrough(bool on)
@@ -912,6 +983,7 @@ void PetWindow::tick()
 
     // --- publish frame state ----------------------------------------------
     m_frame.mood = m_mood;
+    m_frame.keyboardStyle = m_keyboardStyle;
     m_frame.pressedKeys = m_pressedKeys;
     m_frame.leftPaw = m_leftPawPos;
     m_frame.leftPawPress = m_leftPawPress;
