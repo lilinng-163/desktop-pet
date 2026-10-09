@@ -868,12 +868,13 @@ void PetWindow::say(const QString &text, int holdMs)
 
 void PetWindow::updateGaze(const QPointF &cursorPosition)
 {
-    // Match the established mirrored mouse mapping exactly.  Cursor at the
-    // screen centre still means centred pupils and a centred mouse; moving to
-    // a corner sends both expressions to the opposite corner together.
+    // From the front-facing cat's view, horizontal movement is mirrored but
+    // vertical movement is shared with the user: screen-up is eye-up and
+    // screen-down is eye-down.  The mouse keeps its established two-axis
+    // mirror; only the pupil's vertical component differs.
     const QPointF mirrored = mirroredCursorPosition(cursorPosition);
     m_frame.gaze = QPointF((mirrored.x() - 0.5) * 2.0,
-                           (mirrored.y() - 0.5) * 2.0 * 0.85);
+                           (cursorPosition.y() - 0.5) * 2.0 * 0.85);
 }
 
 void PetWindow::tick()
