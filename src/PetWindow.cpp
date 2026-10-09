@@ -89,6 +89,11 @@ qreal easeFactor(qreal rate, qreal dt)
     return 1.0 - std::exp(-rate * dt);
 }
 
+QPointF mirroredCursorPosition(const QPointF &screenPosition)
+{
+    return QPointF(1.0 - screenPosition.x(), 1.0 - screenPosition.y());
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -464,12 +469,14 @@ QPointF PetWindow::normalizedCursorPosition() const
                    qBound(0.0, (cursor.y() - virt.top()) / height, 1.0));
 }
 
-// Direct mapping: screen-left is pad-left and screen-top is pad-back.  The cat
-// therefore shares the user's viewing angle instead of acting as a mirror.
+// The cat faces the user across the desk, so its physical left/right and
+// forward/backward directions are the mirror of the screen coordinates.  This
+// is the established mouse behaviour; the eyes use the same mapping below.
 QPointF PetWindow::cursorToPadPosition(const QPointF &cursorPosition) const
 {
-    return QPointF(m_mouseTravel.left() + cursorPosition.x() * m_mouseTravel.width(),
-                   m_mouseTravel.top() + cursorPosition.y() * m_mouseTravel.height());
+    const QPointF mirrored = mirroredCursorPosition(cursorPosition);
+    return QPointF(m_mouseTravel.left() + mirrored.x() * m_mouseTravel.width(),
+                   m_mouseTravel.top() + mirrored.y() * m_mouseTravel.height());
 }
 
 void PetWindow::updatePaws(qreal dt, const QPointF &cursorPosition)
@@ -861,11 +868,12 @@ void PetWindow::say(const QString &text, int holdMs)
 
 void PetWindow::updateGaze(const QPointF &cursorPosition)
 {
-    // Use the very same normalised screen coordinate as the pad.  Cursor at
-    // the screen centre means centred pupils and a centred mouse; moving to
-    // any corner sends both expressions to that same corner.
-    m_frame.gaze = QPointF((cursorPosition.x() - 0.5) * 2.0,
-                           (cursorPosition.y() - 0.5) * 2.0 * 0.85);
+    // Match the established mirrored mouse mapping exactly.  Cursor at the
+    // screen centre still means centred pupils and a centred mouse; moving to
+    // a corner sends both expressions to the opposite corner together.
+    const QPointF mirrored = mirroredCursorPosition(cursorPosition);
+    m_frame.gaze = QPointF((mirrored.x() - 0.5) * 2.0,
+                           (mirrored.y() - 0.5) * 2.0 * 0.85);
 }
 
 void PetWindow::tick()
