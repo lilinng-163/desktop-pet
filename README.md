@@ -166,6 +166,7 @@ build/bin/DesktopPet.exe --selftest                       # 自检，退出码 0
 build/bin/DesktopPet.exe --render out.png                 # 离屏渲染一张场景图
 build/bin/DesktopPet.exe --render out.png --keys "C,A,T,Space" --buttons "left,right"
 build/bin/DesktopPet.exe --render out.png --bg "#E8EAF0"   # 在浅色底上验收对比度
+build/bin/DesktopPet.exe --render-settings settings.png   # 离屏渲染规则窗口，检查界面样式
 ```
 
 `--mouse nx,ny` 把鼠标钉在它活动范围的归一化位置上（`0,0` 是范围的后左角，`1,1` 是前右角），
@@ -173,6 +174,9 @@ build/bin/DesktopPet.exe --render out.png --bg "#E8EAF0"   # 在浅色底上验�
 动画缓动和窗口位置，不可控。
 
 `--bg` 不给时背景是透明的（和真实窗口一样），给了就填一个不透明底色。
+
+`--render-settings` 不启动托盘和全局钩子，直接把带默认规则的编辑窗口绘制成 PNG；它适合在
+无人值守的构建环境里检查字体、间距、表格和按钮样式是否意外退化。
 
 ### 4.1 自检
 

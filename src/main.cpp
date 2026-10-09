@@ -12,6 +12,7 @@
 #include "InputSimulator.h"
 #include "AutoStart.h"
 #include "ForegroundWatcher.h"
+#include "MappingDialog.h"
 #include "MappingEngine.h"
 #include "MappingRule.h"
 #include "PetRenderer.h"
@@ -25,6 +26,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QIcon>
 #include <QHash>
 #include <QPainter>
@@ -37,6 +39,176 @@
 using namespace pet;
 
 namespace {
+
+void installApplicationStyle(QApplication &app)
+{
+    QFont uiFont;
+    uiFont.setFamilies({QStringLiteral("Segoe UI Variable Text"),
+                        QStringLiteral("Microsoft YaHei UI"),
+                        QStringLiteral("Segoe UI")});
+    uiFont.setPointSize(10);
+    app.setFont(uiFont);
+
+    // Keep the transparent pet canvas untouched.  The style is deliberately
+    // scoped to menus, dialogs and their controls so the utility surfaces feel
+    // like one calm control panel built from the cat's own colour language.
+    app.setStyleSheet(QStringLiteral(R"QSS(
+        QDialog, QMessageBox {
+            background: #F5F8FC;
+            color: #24384C;
+        }
+        QDialog QLabel {
+            color: #344B63;
+        }
+        QLabel#dialogLead {
+            color: #536B84;
+            font-size: 13px;
+            padding: 2px 1px 8px 1px;
+        }
+        QGroupBox {
+            background: #FFFFFF;
+            border: 1px solid #D7E0EC;
+            border-radius: 10px;
+            margin-top: 13px;
+            padding: 15px 12px 11px 12px;
+            font-weight: 600;
+            color: #344B63;
+        }
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            left: 11px;
+            padding: 0 6px;
+            background: #F5F8FC;
+        }
+        QLineEdit, QComboBox, QSpinBox {
+            min-height: 22px;
+            padding: 5px 8px;
+            color: #24384C;
+            background: #FFFFFF;
+            border: 1px solid #B9C8D9;
+            border-radius: 7px;
+            selection-background-color: #7CA9E3;
+        }
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover {
+            border-color: #7CA9E3;
+        }
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
+            border: 2px solid #4C79B5;
+            padding: 4px 7px;
+        }
+        QComboBox::drop-down {
+            width: 24px;
+            border: none;
+        }
+        QPushButton {
+            min-height: 24px;
+            padding: 5px 13px;
+            color: #29445F;
+            background: #E7EFF9;
+            border: 1px solid #C5D4E5;
+            border-radius: 7px;
+        }
+        QPushButton:hover {
+            background: #DCEAF9;
+            border-color: #7CA9E3;
+        }
+        QPushButton:pressed {
+            background: #CBDDF2;
+        }
+        QPushButton:focus {
+            border: 2px solid #4C79B5;
+            padding: 4px 12px;
+        }
+        QPushButton:disabled {
+            color: #93A2B2;
+            background: #EEF2F6;
+            border-color: #DCE3EB;
+        }
+        QPushButton#primaryButton {
+            color: #FFFFFF;
+            background: #4C79B5;
+            border-color: #4C79B5;
+            font-weight: 600;
+        }
+        QPushButton#primaryButton:hover {
+            background: #3E6BA6;
+            border-color: #3E6BA6;
+        }
+        QPushButton#captureButton {
+            background: #FFFFFF;
+            border: 1px dashed #7CA9E3;
+            color: #3E6BA6;
+        }
+        QPushButton#dangerButton {
+            color: #A64F3C;
+            background: #FFF4EF;
+            border-color: #F0C9BA;
+        }
+        QCheckBox {
+            spacing: 7px;
+            color: #344B63;
+        }
+        QCheckBox#warningCheck {
+            padding: 8px 10px;
+            color: #8F4937;
+            background: #FFF4EF;
+            border: 1px solid #F0D1C5;
+            border-radius: 7px;
+        }
+        QTableWidget {
+            color: #2C4259;
+            background: #FFFFFF;
+            alternate-background-color: #F7F9FC;
+            border: 1px solid #D7E0EC;
+            border-radius: 9px;
+            gridline-color: transparent;
+            selection-color: #24384C;
+            selection-background-color: #DCEAF9;
+            outline: none;
+        }
+        QHeaderView::section {
+            padding: 8px 7px;
+            color: #536B84;
+            background: #EAF0F7;
+            border: none;
+            border-bottom: 1px solid #D1DCE8;
+            font-weight: 600;
+        }
+        QTableWidget::item {
+            padding: 6px;
+            border: none;
+        }
+        QMenu {
+            padding: 6px;
+            color: #24384C;
+            background: #FFFFFF;
+            border: 1px solid #C8D4E2;
+            border-radius: 8px;
+        }
+        QMenu::item {
+            padding: 7px 30px 7px 12px;
+            border-radius: 5px;
+        }
+        QMenu::item:selected {
+            background: #E2ECF8;
+        }
+        QMenu::item:disabled {
+            color: #9AA8B6;
+        }
+        QMenu::separator {
+            height: 1px;
+            margin: 5px 9px;
+            background: #E1E7EF;
+        }
+        QToolTip {
+            color: #FFFFFF;
+            background: #24384C;
+            border: 1px solid #24384C;
+            padding: 5px;
+        }
+    )QSS"));
+}
 
 QString configDir()
 {
@@ -466,6 +638,27 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
     return 0;
 }
 
+static int renderSettingsPreview(const QString &path)
+{
+    MappingEngine engine;
+    engine.setRules(defaultRules());
+
+    MappingDialog dialog(&engine);
+    dialog.resize(dialog.sizeHint().expandedTo(QSize(760, 500)));
+    dialog.show();
+    QApplication::processEvents();
+    const QPixmap pixmap = dialog.grab();
+    dialog.hide();
+
+    if (!pixmap.save(path)) {
+        writeLine(QStringLiteral("render-settings: could not write %1").arg(path));
+        return 1;
+    }
+    writeLine(QStringLiteral("render-settings: wrote %1 (%2x%3)")
+                  .arg(path).arg(pixmap.width()).arg(pixmap.height()));
+    return 0;
+}
+
 // Writes a multi-resolution .ico of the cat.
 //
 // Windows wants BMP frames for the small sizes and a PNG frame at 256, so both
@@ -601,6 +794,17 @@ int main(int argc, char *argv[])
                                     ? arguments.at(mAt + 1) : QString();
         return renderToFile(path, keys, buttons, bg, mouseNx);
     }
+
+    if (arguments.contains(QStringLiteral("--render-settings"))) {
+        const int at = arguments.indexOf(QStringLiteral("--render-settings"));
+        const bool hasPath = (at + 1 < arguments.size())
+                             && !arguments.at(at + 1).startsWith(QLatin1Char('-'));
+        installApplicationStyle(app);
+        return renderSettingsPreview(hasPath ? arguments.at(at + 1)
+                                             : QStringLiteral("settings.png"));
+    }
+
+    installApplicationStyle(app);
 
     qInstallMessageHandler(messageHandler);
     qInfo("DesktopPet %s starting", qUtf8Printable(QApplication::applicationVersion()));

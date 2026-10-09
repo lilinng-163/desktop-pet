@@ -77,6 +77,23 @@ quint32 modifierBits(bool ctrl, bool alt, bool shift, bool win)
     return bits;
 }
 
+void makePrimaryButton(QPushButton *button)
+{
+    if (!button)
+        return;
+    button->setObjectName(QStringLiteral("primaryButton"));
+    // QDialogButtonBox may polish its role buttons before their object names
+    // are assigned.  Keep the role styling local so it is deterministic both
+    // in the live dialog and in --render-settings snapshots.
+    button->setStyleSheet(QStringLiteral(
+        "QPushButton { min-height:24px; padding:5px 13px; color:#FFFFFF;"
+        " background:#4C79B5; border:1px solid #4C79B5; border-radius:7px;"
+        " font-weight:600; }"
+        "QPushButton:hover { background:#3E6BA6; border-color:#3E6BA6; }"
+        "QPushButton:pressed { background:#315C91; }"
+        "QPushButton:focus { border:2px solid #24384C; padding:4px 12px; }"));
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -182,9 +199,11 @@ void RuleEditDialog::buildUi()
 {
     setWindowTitle(m_rule.name.isEmpty() ? QStringLiteral("添加映射规则")
                                          : QStringLiteral("编辑映射规则"));
-    setMinimumWidth(430);
+    setMinimumWidth(500);
 
     auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(12);
 
     // --- identity ---------------------------------------------------------
     auto *identity = new QFormLayout;
@@ -232,6 +251,7 @@ void RuleEditDialog::buildUi()
     triggerLayout->addWidget(m_triggerStack);
 
     m_triggerKey = new KeyCaptureButton(triggerBox);
+    m_triggerKey->setObjectName(QStringLiteral("captureButton"));
     triggerLayout->addWidget(m_triggerKey, 0, Qt::AlignLeft);
 
     auto *modRow = new QHBoxLayout;
@@ -338,10 +358,12 @@ void RuleEditDialog::buildUi()
 
     // --- behaviour --------------------------------------------------------
     m_swallow = new QCheckBox(QStringLiteral("拦截原始事件（上层程序收不到你按下的那个键）"), this);
+    m_swallow->setObjectName(QStringLiteral("warningCheck"));
     root->addWidget(m_swallow);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
+    makePrimaryButton(buttons->button(QDialogButtonBox::Ok));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     root->addWidget(buttons);
 
@@ -526,15 +548,18 @@ MappingDialog::MappingDialog(MappingEngine *engine, QWidget *parent)
 void MappingDialog::buildUi()
 {
     setWindowTitle(QStringLiteral("按键 / 鼠标映射规则"));
-    resize(640, 420);
+    resize(760, 500);
+    setMinimumSize(680, 440);
 
     auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(12);
 
     auto *hint = new QLabel(
-        QStringLiteral("映射在所有程序中全局生效。规则按从上到下的顺序匹配，命中第一条即停止。"),
+        QStringLiteral("规则从上到下匹配，命中第一条后停止。只有主菜单启用改键时，规则才会全局生效。"),
         this);
     hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color:#666;"));
+    hint->setObjectName(QStringLiteral("dialogLead"));
     root->addWidget(hint);
 
     m_table = new QTableWidget(this);
@@ -549,12 +574,17 @@ void MappingDialog::buildUi()
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->setAlternatingRowColors(true);
+    m_table->setShowGrid(false);
+    m_table->setFocusPolicy(Qt::StrongFocus);
+    m_table->verticalHeader()->setDefaultSectionSize(39);
     root->addWidget(m_table);
 
     auto *buttons = new QHBoxLayout;
     auto *addButton = new QPushButton(QStringLiteral("添加…"), this);
     m_editButton = new QPushButton(QStringLiteral("编辑…"), this);
     m_removeButton = new QPushButton(QStringLiteral("删除"), this);
+    m_removeButton->setObjectName(QStringLiteral("dangerButton"));
     auto *upButton = new QPushButton(QStringLiteral("上移"), this);
     auto *downButton = new QPushButton(QStringLiteral("下移"), this);
 
@@ -569,6 +599,7 @@ void MappingDialog::buildUi()
 
     auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("保存"));
+    makePrimaryButton(box->button(QDialogButtonBox::Ok));
     box->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     root->addWidget(box);
 
@@ -609,8 +640,14 @@ void MappingDialog::reloadTable()
             name->setForeground(QColor(0xAA, 0xAA, 0xAA));
         m_table->setItem(row, 1, name);
 
-        m_table->setItem(row, 2, new QTableWidgetItem(describeTrigger(rule)));
-        m_table->setItem(row, 3, new QTableWidgetItem(describeAction(rule)));
+        auto *trigger = new QTableWidgetItem(describeTrigger(rule));
+        auto *action = new QTableWidgetItem(describeAction(rule));
+        if (!rule.enabled) {
+            trigger->setForeground(QColor(0x93, 0xA2, 0xB2));
+            action->setForeground(QColor(0x93, 0xA2, 0xB2));
+        }
+        m_table->setItem(row, 2, trigger);
+        m_table->setItem(row, 3, action);
     }
 }
 
