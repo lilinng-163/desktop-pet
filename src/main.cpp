@@ -612,9 +612,12 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
     if (!mouseNx.isEmpty()) {
         const QStringList parts = mouseNx.split(QLatin1Char(','));
         if (parts.size() == 2) {
+            const qreal nx = qBound(0.0, parts.at(0).toDouble(), 1.0);
+            const qreal ny = qBound(0.0, parts.at(1).toDouble(), 1.0);
             const QRectF travel = PetRenderer::mouseTravelRect();
-            frame.mousePos = QPointF(travel.left() + parts.at(0).toDouble() * travel.width(),
-                                     travel.top() + parts.at(1).toDouble() * travel.height());
+            frame.mousePos = QPointF(travel.left() + nx * travel.width(),
+                                     travel.top() + ny * travel.height());
+            frame.gaze = QPointF((nx - 0.5) * 2.0, (ny - 0.5) * 2.0 * 0.85);
         }
     } else if (!btnNames.isEmpty()) {
         // Otherwise a still render with a button held still shows the mouse off

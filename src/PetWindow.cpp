@@ -441,38 +441,38 @@ void PetWindow::onMouseButtonActivity(int btn, bool down)
     m_frame.mouseButtons[btn] = down;
 }
 
-// Maps the real cursor onto the mouse pad.  Absolute, not relative: the mouse
-// on the pad mirrors *where* the pointer is, which is what makes it read as a
-// mirror of your hand rather than a jitter that decays.
-QPointF PetWindow::cursorToPadPosition() const
+// One shared 0..1 coordinate for every cursor-driven expression.  Reading it
+// once per frame keeps the eyes, the mouse and the right paw in the same point
+// of view even during a fast cursor movement.
+QPointF PetWindow::normalizedCursorPosition() const
 {
     QScreen *screen = QGuiApplication::primaryScreen();
     if (!screen)
-        return PetRenderer::mouseRestPosition();
+        return QPointF(0.5, 0.5);
 
     // The virtual desktop, so a multi-monitor setup still spans the full range
     // instead of pinning the mouse to one edge whenever the pointer leaves the
     // primary screen.
     const QRect virt = screen->virtualGeometry();
     if (virt.width() <= 0 || virt.height() <= 0)
-        return PetRenderer::mouseRestPosition();
+        return QPointF(0.5, 0.5);
 
     const QPoint cursor = QCursor::pos();
-    const qreal nx = qBound(0.0, (cursor.x() - virt.left()) / qreal(virt.width()), 1.0);
-    const qreal ny = qBound(0.0, (cursor.y() - virt.top()) / qreal(virt.height()), 1.0);
-
-    // Both axes inverted, by request.
-    //
-    // For the next reader: this mapping was measured several ways -- the app's
-    // own logged pad coordinates, a pinned-position render, and a full-screen
-    // capture with the cursor marked -- and came out direct, not inverted.  The
-    // inversion here is deliberate, requested behaviour, not a bug fix.  If it
-    // ever needs to read the other way, delete the two `1.0 -` terms.
-    return QPointF(m_mouseTravel.left() + (1.0 - nx) * m_mouseTravel.width(),
-                   m_mouseTravel.top() + (1.0 - ny) * m_mouseTravel.height());
+    const qreal width = qMax(1, virt.width() - 1);
+    const qreal height = qMax(1, virt.height() - 1);
+    return QPointF(qBound(0.0, (cursor.x() - virt.left()) / width, 1.0),
+                   qBound(0.0, (cursor.y() - virt.top()) / height, 1.0));
 }
 
-void PetWindow::updatePaws(qreal dt)
+// Direct mapping: screen-left is pad-left and screen-top is pad-back.  The cat
+// therefore shares the user's viewing angle instead of acting as a mirror.
+QPointF PetWindow::cursorToPadPosition(const QPointF &cursorPosition) const
+{
+    return QPointF(m_mouseTravel.left() + cursorPosition.x() * m_mouseTravel.width(),
+                   m_mouseTravel.top() + cursorPosition.y() * m_mouseTravel.height());
+}
+
+void PetWindow::updatePaws(qreal dt, const QPointF &cursorPosition)
 {
     // --- left paw: chase the key, press while anything is held -------------
     m_leftPawPos += (m_leftPawTarget - m_leftPawPos) * easeFactor(kLeftPawEase, dt);
@@ -481,7 +481,7 @@ void PetWindow::updatePaws(qreal dt)
     m_leftPawPress += ((holdingKey ? 1.0 : 0.0) - m_leftPawPress) * easeFactor(30.0, dt);
 
     // --- the mouse itself follows the cursor --------------------------------
-    const QPointF wanted = cursorToPadPosition();
+    const QPointF wanted = cursorToPadPosition(cursorPosition);
     m_mousePos += (wanted - m_mousePos) * easeFactor(kMouseEase, dt);
 
     // --- right paw presses with any button ----------------------------------
@@ -859,20 +859,13 @@ void PetWindow::say(const QString &text, int holdMs)
     m_bubbleHold = qMax(1, holdMs);
 }
 
-void PetWindow::updateGaze()
+void PetWindow::updateGaze(const QPointF &cursorPosition)
 {
-    const QPoint center = mapToGlobal(rect().center());
-    const QPoint cursor = QCursor::pos();
-    const qreal dx = cursor.x() - center.x();
-    const qreal dy = cursor.y() - center.y();
-    const qreal len = std::hypot(dx, dy);
-    if (len < 1.0) {
-        m_frame.gaze = QPointF(0.0, 0.0);
-        return;
-    }
-
-    const qreal reach = qMin(1.0, len / 340.0);
-    m_frame.gaze = QPointF(dx / len * reach, dy / len * reach * 0.85);
+    // Use the very same normalised screen coordinate as the pad.  Cursor at
+    // the screen centre means centred pupils and a centred mouse; moving to
+    // any corner sends both expressions to that same corner.
+    m_frame.gaze = QPointF((cursorPosition.x() - 0.5) * 2.0,
+                           (cursorPosition.y() - 0.5) * 2.0 * 0.85);
 }
 
 void PetWindow::tick()
@@ -904,7 +897,8 @@ void PetWindow::tick()
     if (m_moodUntil > 0 && now >= m_moodUntil)
         setMood(Mood::Idle);
 
-    updatePaws(dt);
+    const QPointF cursorPosition = normalizedCursorPosition();
+    updatePaws(dt, cursorPosition);
     updateFrameInterval();
 
     // --- publish frame state ----------------------------------------------
@@ -915,7 +909,7 @@ void PetWindow::tick()
     m_frame.mousePos = m_mousePos;
     m_frame.rightPawPress = m_rightPawPress;
 
-    updateGaze();
+    updateGaze(cursorPosition);
 
     // --- speech bubble fade ----------------------------------------------
     if (!m_bubble.isEmpty() && now < m_bubbleUntil) {

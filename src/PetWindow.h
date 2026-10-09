@@ -51,10 +51,11 @@ private:
     void scheduleBlink();
     void setMood(Mood mood, int holdMs = 0);
     void say(const QString &text, int holdMs = 1200);
-    void updateGaze();
+    void updateGaze(const QPointF &cursorPosition);
     void updateFrameInterval();
-    void updatePaws(qreal dtSeconds);
-    QPointF cursorToPadPosition() const;
+    void updatePaws(qreal dtSeconds, const QPointF &cursorPosition);
+    QPointF normalizedCursorPosition() const;
+    QPointF cursorToPadPosition(const QPointF &cursorPosition) const;
 
     // --- configuration ----------------------------------------------------
     void buildMenu();
