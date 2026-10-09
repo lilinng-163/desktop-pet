@@ -62,6 +62,12 @@ if not exist "%QT_ROOT%\lib\cmake\Qt6\Qt6Config.cmake" (
     exit /b 1
 )
 
+REM g++.exe can be invoked by absolute path, but the compiler processes it
+REM starts (cc1plus/as) still need MinGW's runtime DLLs from the same bin
+REM directory.  Do this here so a clean shell builds as reliably as Qt's own
+REM configured terminal.
+set "PATH=%MINGW_BIN%;%PATH%"
+
 REM --- choose a plain-ASCII path to build through ------------------------------
 REM findstr fails when the path contains anything outside space..tilde, which is
 REM exactly the non-ASCII case we need to detect.

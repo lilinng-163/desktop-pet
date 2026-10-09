@@ -78,6 +78,12 @@ if [[ ! -x "$NINJA_BIN" && ! -e "$NINJA_BIN" ]]; then
     exit 1
 fi
 
+# The absolute g++.exe path gets the compiler driver started, but its child
+# processes still load MinGW runtime DLLs from the toolchain's bin directory.
+# Add the MSYS spelling so the script also works in a plain Git Bash session.
+MINGW_PATH="$(cygpath -u "$MINGW_BIN" 2>/dev/null || echo "$MINGW_BIN")"
+export PATH="$MINGW_PATH:$PATH"
+
 # --- pick an ASCII path to build through ------------------------------------
 
 SOURCE_DIR="$PROJECT_DIR"
