@@ -62,6 +62,8 @@ private:
     void loadConfig();
     void saveConfig();
     void applyScale();
+    void moveToDefaultPosition();
+    void ensureOnScreen();
     void setClickThrough(bool on);
     void setAlwaysOnTop(bool on);
     void setMappingEnabled(bool on);

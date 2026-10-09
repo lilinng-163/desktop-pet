@@ -155,20 +155,10 @@ PetWindow::PetWindow(QWidget *parent)
     applyScale();
 
     // First run: the bottom right of the primary screen.
-    if (m_firstRun) {
-        if (QScreen *screen = QGuiApplication::primaryScreen()) {
-            const QRect avail = screen->availableGeometry();
-            const QRect full  = screen->geometry();
-
-            // Slightly below the *available* area lines the cat's feet up with
-            // the top of the taskbar; with an auto-hidden taskbar the available
-            // area is the whole screen, so clamp to the physical screen or the
-            // feet hang off the bottom.
-            const int x = qMax(full.left(), avail.right() - width() - kDefaultMarginRight);
-            const int y = qMin(avail.bottom() - height() + 10, full.bottom() - height() + 1);
-            move(x, y);
-        }
-    }
+    if (m_firstRun)
+        moveToDefaultPosition();
+    else
+        ensureOnScreen();
 
     m_engine.setEnabled(m_mappingsOn);
     syncMenuState();
@@ -220,6 +210,69 @@ void PetWindow::applyScale()
 
     if (wasVisible)
         move(anchor.x() - width() / 2, anchor.y() - height() + 1);
+}
+
+void PetWindow::moveToDefaultPosition()
+{
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+
+    const QRect avail = screen->availableGeometry();
+    const QRect full  = screen->geometry();
+
+    // Slightly below the available area lines the cat's feet up with the top
+    // of the taskbar.  Clamp to the physical screen when the taskbar is hidden
+    // so the feet never hang outside the display.
+    const int targetX = qMax(full.left(), avail.right() - width() - kDefaultMarginRight);
+    const int targetY = qMin(avail.bottom() - height() + 10,
+                             full.bottom() - height() + 1);
+    move(targetX, targetY);
+}
+
+void PetWindow::ensureOnScreen()
+{
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (screens.isEmpty())
+        return;
+
+    const QRect wanted(pos(), size());
+    QScreen *bestScreen = nullptr;
+    qint64 bestOverlap = 0;
+
+    // Choose the screen containing the largest part of the saved window.  A
+    // zero overlap means the coordinates belong to a monitor that is no
+    // longer connected, which is the common laptop/desktop-layout case.
+    for (QScreen *screen : screens) {
+        const QRect overlap = wanted.intersected(screen->geometry());
+        const qint64 area = qint64(qMax(0, overlap.width()))
+                            * qint64(qMax(0, overlap.height()));
+        if (area > bestOverlap) {
+            bestOverlap = area;
+            bestScreen = screen;
+        }
+    }
+
+    if (!bestScreen) {
+        qInfo("PetWindow: saved position %d,%d is off-screen; returning to primary display",
+              x(), y());
+        moveToDefaultPosition();
+        return;
+    }
+
+    // A resolution or taskbar change may leave only part of the pet visible.
+    // Keep the whole scene inside the physical display while preserving its
+    // position whenever it already fits.
+    const QRect bounds = bestScreen->geometry();
+    const int maxX = qMax(bounds.left(), bounds.right() - width() + 1);
+    const int maxY = qMax(bounds.top(), bounds.bottom() - height() + 1);
+    const QPoint clamped(qBound(bounds.left(), x(), maxX),
+                         qBound(bounds.top(), y(), maxY));
+    if (clamped != pos()) {
+        qInfo("PetWindow: clamped saved position %d,%d to %d,%d on '%s'",
+              x(), y(), clamped.x(), clamped.y(), qUtf8Printable(bestScreen->name()));
+        move(clamped);
+    }
 }
 
 void PetWindow::loadConfig()

@@ -157,6 +157,9 @@ E:\demo\desktop-pet  --Junction-->  E:\demo\桌宠
 配置在 `%LOCALAPPDATA%\DesktopPet\DesktopPet\config.json`，运行日志在同目录
 `runtime.log`。
 
+如果拔掉外接显示器或修改了分辨率，启动时会重新检查保存的窗口坐标：落在已断开屏幕上的
+桌宠会自动回到主屏右下角，部分越界的窗口也会被完整移回可见区域。
+
 ---
 
 ## 4. 命令行
