@@ -224,7 +224,7 @@ constexpr qreal kEyeNearX = 105.0;
 constexpr qreal kEyeNearY = 72.0;
 constexpr qreal kEyeFarX  = 151.0;
 constexpr qreal kEyeFarY  = 72.0;
-constexpr qreal kEyeR     = 5.4;
+constexpr qreal kEyeR     = 6.1;
 
 constexpr qreal kMouthX = 128.0;
 constexpr qreal kMouthY = 84.0;
@@ -251,6 +251,8 @@ struct Palette {
     QColor bodyShade;
     QColor bodyLight;
     QColor white;
+    QColor ear;
+    QColor blush;
     QColor stripe;
     QColor eye;
     QColor accent;
@@ -271,6 +273,8 @@ struct Palette {
         , bodyShade(shade(base, -44))
         , bodyLight(shade(base, 22))
         , white(QColor(0xF7, 0xFA, 0xFF))
+        , ear(QColor(0xFF, 0xD0, 0xC2))
+        , blush(QColor(0xFF, 0xAD, 0xB5, 190))
         , stripe(shade(base, -52))
         , eye(QColor(0x24, 0x38, 0x4C))
         , accent(QColor(0xFF, 0x9B, 0x70))
@@ -509,22 +513,28 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
     p.drawRect(body.boundingRect());
     p.restore();
 
-    // Inner ears, in white: with no outline left, this is what keeps the ears
-    // from reading as two plain bumps on the skull.
-    p.setBrush(pal.white);
+    // Warm inner ears are the only large warm area on the face.  They make the
+    // silhouette friendlier without adding another decorative object.
+    p.setBrush(pal.ear);
     p.drawPath(earInnerLeft());
     p.drawPath(earInnerRight());
 
     // --- muzzle -----------------------------------------------------------
     p.setPen(Qt::NoPen);
     p.setBrush(pal.white);
-    p.drawEllipse(QPointF(kMouthX, kMouthY + 4.0), 26.0, 13.0);
+    p.drawEllipse(QPointF(kMouthX, kMouthY + 3.5), 24.0, 12.5);
+
+    // Soft cheek colour stays outside the white muzzle, so it remains legible
+    // at the smallest adaptive size instead of turning the mouth into a blur.
+    p.setBrush(pal.blush);
+    p.drawEllipse(QPointF(94.0, 85.0), 7.0, 3.6);
+    p.drawEllipse(QPointF(162.0, 85.0), 7.0, 3.6);
 
     // --- forehead stripes --------------------------------------------------
     // Short, slightly fanning marks.  They are the cheapest way to make an
     // orange blob read as a cat rather than as a loaf with ears.
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(pal.stripe, 3.0, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(pal.stripe, 2.6, Qt::SolidLine, Qt::RoundCap));
     for (int i = 0; i < 3; ++i) {
         const qreal x = 142.0 + i * 11.0;
         p.drawLine(QPointF(x, 38.0 + i * 3.0), QPointF(x + 8.0, 52.0 + i * 3.0));
@@ -558,7 +568,15 @@ void drawCatBody(QPainter &p, const PetFrame &f, const Palette &pal)
         }
     }
 
-    // --- mouth -------------------------------------------------------------
+    // --- nose and mouth ----------------------------------------------------
+    p.setPen(Qt::NoPen);
+    p.setBrush(pal.accent);
+    QPolygonF nose;
+    nose << QPointF(kMouthX - 3.0, kMouthY - 4.0)
+         << QPointF(kMouthX + 3.0, kMouthY - 4.0)
+         << QPointF(kMouthX, kMouthY - 1.2);
+    p.drawPolygon(nose);
+
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(pal.eye, 2.2, Qt::SolidLine, Qt::RoundCap));
 
@@ -671,28 +689,11 @@ void drawBubble(QPainter &p, const PetFrame &f)
     p.drawText(QRectF(x, y, w, h), Qt::AlignCenter, text);
 }
 
-void drawDeskAtmosphere(QPainter &p)
+void drawDeskEdge(QPainter &p)
 {
-    // The real window remains transparent.  This narrow translucent wash only
-    // gives the three desk objects a shared plane, so they do not float as
-    // unrelated stickers over bright or busy wallpapers.
-    QPainterPath plane;
-    plane.moveTo(kEdgeLx, kEdgeLy - 1.0);
-    plane.lineTo(kEdgeRx, kEdgeRy - 1.0);
-    plane.lineTo(kCanvasW + 10.0, kCanvasH + 8.0);
-    plane.lineTo(-10.0, kCanvasH + 8.0);
-    plane.closeSubpath();
-
-    QLinearGradient wash(0.0, kEdgeLy, 0.0, kCanvasH);
-    wash.setColorAt(0.0, QColor(0xF5, 0xF8, 0xFC, 54));
-    wash.setColorAt(0.72, QColor(0xE5, 0xEB, 0xF3, 38));
-    wash.setColorAt(1.0, QColor(0xD7, 0xE0, 0xEC, 0));
-    p.setPen(Qt::NoPen);
-    p.setBrush(wash);
-    p.drawPath(plane);
-
-    // A single back-edge cue is enough to explain the perspective, and stays
-    // subtle enough not to become a bar across the desktop.
+    // Keep the window genuinely transparent below the cat.  One quiet edge is
+    // enough to explain the shared perspective; a translucent plane here
+    // reads as a white film on top of the user's wallpaper.
     QLinearGradient edge(kEdgeLx, kEdgeLy, kEdgeRx, kEdgeRy);
     edge.setColorAt(0.0, QColor(0x4C, 0x79, 0xB5, 0));
     edge.setColorAt(0.18, QColor(0x4C, 0x79, 0xB5, 54));
@@ -763,7 +764,7 @@ void PetRenderer::render(QPainter &painter, const QSize &size, const PetFrame &f
     const Palette pal(frame.body);
 
     // --- 1. desk edge ------------------------------------------------------
-    drawDeskAtmosphere(painter);
+    drawDeskEdge(painter);
 
     // --- 2. hardware on the desk ------------------------------------------
     painter.save();

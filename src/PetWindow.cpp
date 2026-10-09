@@ -38,9 +38,13 @@ namespace pet {
 
 namespace {
 
-// The scene is authored in a 180 x 118 canvas; this factor turns "100%" into
-// something readable on a desktop rather than a postage stamp.
-constexpr qreal kBaseScale = 2.2;
+// "100%" is relative to the screen the pet is on, not a fixed pixel count.
+// Width and height caps are both applied so landscape, portrait and ultrawide
+// displays keep the same visual weight.  The minimum protects key legends on
+// very small screens from becoming completely unreadable.
+constexpr qreal kScreenWidthAt100  = 0.22;
+constexpr qreal kScreenHeightAt100 = 0.24;
+constexpr int   kMinimumWindowWidth = 210;
 
 constexpr int kFrameIntervalBusy = 16;  // ms, ~60 fps while typing or moving
 constexpr int kFrameIntervalIdle = 33;  // ms, ~30 fps the rest of the time
@@ -160,6 +164,28 @@ PetWindow::PetWindow(QWidget *parent)
     else
         ensureOnScreen();
 
+    // Keep the physical footprint proportional when resolution, DPI, taskbar
+    // geometry or connected displays change while the pet is running.
+    const auto rescaleForScreens = [this] {
+        applyScale();
+        ensureOnScreen();
+        saveConfig();
+    };
+    for (QScreen *screen : QGuiApplication::screens()) {
+        connect(screen, &QScreen::availableGeometryChanged,
+                this, [rescaleForScreens](const QRect &) { rescaleForScreens(); });
+    }
+    connect(qGuiApp, &QGuiApplication::screenAdded, this,
+            [this, rescaleForScreens](QScreen *screen) {
+                connect(screen, &QScreen::availableGeometryChanged,
+                        this, [rescaleForScreens](const QRect &) { rescaleForScreens(); });
+                rescaleForScreens();
+            });
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this,
+            [this, rescaleForScreens](QScreen *) {
+                QTimer::singleShot(0, this, rescaleForScreens);
+            });
+
     m_engine.setEnabled(m_mappingsOn);
     syncMenuState();
 
@@ -190,17 +216,28 @@ PetWindow::~PetWindow()
 // ---------------------------------------------------------------------------
 
 namespace {
-QSize preferredSizeFor(int percent)
+QSize preferredSizeFor(int percent, const QRect &available)
 {
     const QSize c = PetRenderer::canvasUnits();
-    const qreal k = kBaseScale * percent / 100.0;
+    if (c.isEmpty() || available.isEmpty())
+        return c;
+
+    const qreal widthScale = available.width() * kScreenWidthAt100 / c.width();
+    const qreal heightScale = available.height() * kScreenHeightAt100 / c.height();
+    const qreal requested = qMin(widthScale, heightScale) * percent / 100.0;
+    const qreal minimum = qreal(kMinimumWindowWidth) / c.width();
+    const qreal k = qMax(minimum, requested);
     return QSize(qRound(c.width() * k), qRound(c.height() * k));
 }
 } // namespace
 
 void PetWindow::applyScale()
 {
-    const QSize target = preferredSizeFor(m_scalePercent);
+    QScreen *screen = QGuiApplication::screenAt(geometry().center());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
+    const QSize target = preferredSizeFor(m_scalePercent, available);
 
     // Keep the scene's bottom edge where it is when it grows or shrinks.
     const bool wasVisible = isVisible();
@@ -508,7 +545,9 @@ void PetWindow::buildMenu()
     auto *group = new QActionGroup(sizeMenu);
     group->setExclusive(true);
     const struct { int percent; const char *label; } sizes[] = {
-        {70, "小"}, {100, "中"}, {140, "大"},
+        {70, "小（约 15% 屏宽）"},
+        {100, "中（约 22% 屏宽）"},
+        {140, "大（约 31% 屏宽）"},
     };
     for (const auto &entry : sizes) {
         QAction *action = sizeMenu->addAction(QString::fromUtf8(entry.label));
@@ -947,6 +986,8 @@ void PetWindow::mouseReleaseEvent(QMouseEvent *event)
 
         if (m_dragMoved) {
             setMood(Mood::Idle);
+            applyScale();
+            ensureOnScreen();
             saveConfig();
         } else {
             // A click without movement counts as a pat.
