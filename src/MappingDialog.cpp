@@ -1,12 +1,15 @@
 #include "MappingDialog.h"
 
 #include "MappingEngine.h"
+#include "PetRenderer.h"
 #include "Win32Header.h" // VK_* constants; after the Qt / project headers
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -18,6 +21,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -86,12 +90,22 @@ void makePrimaryButton(QPushButton *button)
     // are assigned.  Keep the role styling local so it is deterministic both
     // in the live dialog and in --render-settings snapshots.
     button->setStyleSheet(QStringLiteral(
-        "QPushButton { min-height:24px; padding:5px 13px; color:#FFFFFF;"
-        " background:#4C79B5; border:1px solid #4C79B5; border-radius:7px;"
-        " font-weight:600; }"
-        "QPushButton:hover { background:#3E6BA6; border-color:#3E6BA6; }"
-        "QPushButton:pressed { background:#315C91; }"
-        "QPushButton:focus { border:2px solid #24384C; padding:4px 12px; }"));
+        "QPushButton { min-height:28px; padding:6px 18px; color:#FFFFFF;"
+        " background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #5B89C7,stop:1 #4572AF);"
+        " border:1px solid #416CA8; border-radius:8px; font-weight:600; }"
+        "QPushButton:hover { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #4E7EBF,stop:1 #3A66A2);"
+        " border-color:#38629B; }"
+        "QPushButton:pressed { background:#315B91; }"
+        "QPushButton:focus { border:2px solid #1E3145; padding:5px 17px; }"));
+}
+
+void refreshWidgetStyle(QWidget *w)
+{
+    if (!w || !w->style())
+        return;
+    w->style()->unpolish(w);
+    w->style()->polish(w);
+    w->update();
 }
 
 } // namespace
@@ -104,11 +118,14 @@ KeyCaptureButton::KeyCaptureButton(QWidget *parent)
     : QPushButton(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
-    setMinimumWidth(170);
+    setMinimumWidth(210);
+    setProperty("capturing", false);
     refreshLabel();
     connect(this, &QPushButton::clicked, this, [this] {
         m_capturing = true;
-        setText(QStringLiteral("请按下按键…"));
+        setProperty("capturing", true);
+        refreshWidgetStyle(this);
+        setText(QStringLiteral("正在监听按键…（Esc 取消）"));
         setFocus(Qt::OtherFocusReason);
     });
 }
@@ -117,13 +134,15 @@ void KeyCaptureButton::setCapturedKey(quint32 vk)
 {
     m_key = vk;
     m_capturing = false;
+    setProperty("capturing", false);
+    refreshWidgetStyle(this);
     refreshLabel();
 }
 
 void KeyCaptureButton::refreshLabel()
 {
     setText(m_key == 0 ? QStringLiteral("点击后按下键盘按键…")
-                       : QStringLiteral("触发键：%1").arg(vkName(m_key)));
+                       : QStringLiteral("当前触发键：%1").arg(vkName(m_key)));
 }
 
 void KeyCaptureButton::keyPressEvent(QKeyEvent *event)
@@ -139,6 +158,8 @@ void KeyCaptureButton::keyPressEvent(QKeyEvent *event)
 
     if (event->key() == Qt::Key_Escape && vk == VK_ESCAPE) {
         m_capturing = false;
+        setProperty("capturing", false);
+        refreshWidgetStyle(this);
         refreshLabel();
         event->accept();
         return;
@@ -169,6 +190,8 @@ void KeyCaptureButton::mousePressEvent(QMouseEvent *event)
     if (m_capturing) {
         // A click while waiting means "cancel the capture".
         m_capturing = false;
+        setProperty("capturing", false);
+        refreshWidgetStyle(this);
         refreshLabel();
     }
     QPushButton::mousePressEvent(event);
@@ -178,6 +201,8 @@ void KeyCaptureButton::focusOutEvent(QFocusEvent *event)
 {
     if (m_capturing) {
         m_capturing = false;
+        setProperty("capturing", false);
+        refreshWidgetStyle(this);
         refreshLabel();
     }
     QPushButton::focusOutEvent(event);
@@ -199,25 +224,54 @@ void RuleEditDialog::buildUi()
 {
     setWindowTitle(m_rule.name.isEmpty() ? QStringLiteral("添加映射规则")
                                          : QStringLiteral("编辑映射规则"));
-    setMinimumWidth(500);
+    setMinimumWidth(540);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 18, 20, 18);
-    root->setSpacing(12);
+    root->setContentsMargins(22, 20, 22, 18);
+    root->setSpacing(14);
+
+    // --- live visual rule preview card ------------------------------------
+    auto *previewCard = new QFrame(this);
+    previewCard->setObjectName(QStringLiteral("rulePreviewCard"));
+    auto *previewLayout = new QHBoxLayout(previewCard);
+    previewLayout->setContentsMargins(16, 12, 16, 12);
+    previewLayout->setSpacing(10);
+
+    auto *previewTag = new QLabel(QStringLiteral("实时预览"), previewCard);
+    previewTag->setObjectName(QStringLiteral("previewTag"));
+    m_previewTrigger = new QLabel(QStringLiteral("(未设置)"), previewCard);
+    m_previewTrigger->setObjectName(QStringLiteral("previewPill"));
+    auto *previewArrow = new QLabel(QStringLiteral("→"), previewCard);
+    previewArrow->setObjectName(QStringLiteral("previewArrow"));
+    m_previewAction = new QLabel(QStringLiteral("(未设置)"), previewCard);
+    m_previewAction->setObjectName(QStringLiteral("previewPillAction"));
+
+    previewLayout->addWidget(previewTag);
+    previewLayout->addSpacing(4);
+    previewLayout->addWidget(m_previewTrigger);
+    previewLayout->addWidget(previewArrow);
+    previewLayout->addWidget(m_previewAction);
+    previewLayout->addStretch();
+    root->addWidget(previewCard);
 
     // --- identity ---------------------------------------------------------
-    auto *identity = new QFormLayout;
-    m_name = new QLineEdit(this);
-    m_name->setPlaceholderText(QStringLiteral("例如：CapsLock → Esc"));
+    auto *identityBox = new QGroupBox(QStringLiteral("基本信息"), this);
+    auto *identity = new QFormLayout(identityBox);
+    identity->setContentsMargins(14, 14, 14, 12);
+    identity->setSpacing(10);
+    m_name = new QLineEdit(identityBox);
+    m_name->setPlaceholderText(QStringLiteral("留空将自动按触发和动作命名，如：CapsLock → Esc"));
     identity->addRow(QStringLiteral("规则名称"), m_name);
 
-    m_enabled = new QCheckBox(QStringLiteral("启用这条规则"), this);
+    m_enabled = new QCheckBox(QStringLiteral("启用这条规则"), identityBox);
     identity->addRow(QString(), m_enabled);
-    root->addLayout(identity);
+    root->addWidget(identityBox);
 
     // --- trigger ----------------------------------------------------------
-    auto *triggerBox = new QGroupBox(QStringLiteral("触发（你按下什么）"), this);
+    auto *triggerBox = new QGroupBox(QStringLiteral("触发条件 · 你按下什么"), this);
     auto *triggerLayout = new QVBoxLayout(triggerBox);
+    triggerLayout->setContentsMargins(14, 14, 14, 12);
+    triggerLayout->setSpacing(10);
 
     m_triggerKind = new QComboBox(triggerBox);
     m_triggerKind->addItem(QStringLiteral("键盘按键"), int(TriggerKind::Key));
@@ -226,7 +280,9 @@ void RuleEditDialog::buildUi()
     triggerLayout->addWidget(m_triggerKind);
 
     m_triggerStack = new QStackedWidget(triggerBox);
-    m_triggerStack->addWidget(new QLabel(QStringLiteral("按下面的按钮，然后按下你要映射的键。"), triggerBox));
+    auto *captureHint = new QLabel(QStringLiteral("点击下方按钮后，直接按下键盘上的目标按键即可录入。"), triggerBox);
+    captureHint->setObjectName(QStringLiteral("mutedHint"));
+    m_triggerStack->addWidget(captureHint);
 
     auto *mousePage = new QWidget(triggerBox);
     auto *mouseLayout = new QHBoxLayout(mousePage);
@@ -255,6 +311,7 @@ void RuleEditDialog::buildUi()
     triggerLayout->addWidget(m_triggerKey, 0, Qt::AlignLeft);
 
     auto *modRow = new QHBoxLayout;
+    modRow->setSpacing(12);
     modRow->addWidget(new QLabel(QStringLiteral("同时按住："), triggerBox));
     m_modCtrl = new QCheckBox(QStringLiteral("Ctrl"), triggerBox);
     m_modAlt = new QCheckBox(QStringLiteral("Alt"), triggerBox);
@@ -270,8 +327,10 @@ void RuleEditDialog::buildUi()
     root->addWidget(triggerBox);
 
     // --- action -----------------------------------------------------------
-    auto *actionBox = new QGroupBox(QStringLiteral("动作（宠物替你做什么）"), this);
+    auto *actionBox = new QGroupBox(QStringLiteral("执行动作 · 宠物替你做什么"), this);
     auto *actionLayout = new QVBoxLayout(actionBox);
+    actionLayout->setContentsMargins(14, 14, 14, 12);
+    actionLayout->setSpacing(10);
 
     m_actionKind = new QComboBox(actionBox);
     m_actionKind->addItem(QStringLiteral("发送按键"), int(ActionKind::KeyChord));
@@ -286,8 +345,9 @@ void RuleEditDialog::buildUi()
     auto *keyPage = new QWidget(actionBox);
     auto *keyLayout = new QVBoxLayout(keyPage);
     keyLayout->setContentsMargins(0, 0, 0, 0);
+    keyLayout->setSpacing(8);
     auto *keyRow = new QHBoxLayout;
-    keyRow->addWidget(new QLabel(QStringLiteral("按键："), keyPage));
+    keyRow->addWidget(new QLabel(QStringLiteral("目标按键："), keyPage));
     m_actionKey = new QComboBox(keyPage);
     for (const NamedKey &key : namedKeys())
         m_actionKey->addItem(QString::fromLatin1(key.name), key.vk);
@@ -295,6 +355,7 @@ void RuleEditDialog::buildUi()
     keyLayout->addLayout(keyRow);
 
     auto *actModRow = new QHBoxLayout;
+    actModRow->setSpacing(12);
     actModRow->addWidget(new QLabel(QStringLiteral("同时按下："), keyPage));
     m_actCtrl = new QCheckBox(QStringLiteral("Ctrl"), keyPage);
     m_actAlt = new QCheckBox(QStringLiteral("Alt"), keyPage);
@@ -312,6 +373,7 @@ void RuleEditDialog::buildUi()
     auto *clickPage = new QWidget(actionBox);
     auto *clickLayout = new QHBoxLayout(clickPage);
     clickLayout->setContentsMargins(0, 0, 0, 0);
+    clickLayout->setSpacing(10);
     m_clickButton = new QComboBox(clickPage);
     for (const MouseChoice &choice : kMouseChoices)
         m_clickButton->addItem(QString::fromUtf8(choice.label), choice.button);
@@ -327,6 +389,7 @@ void RuleEditDialog::buildUi()
     auto *movePage = new QWidget(actionBox);
     auto *moveLayout = new QHBoxLayout(movePage);
     moveLayout->setContentsMargins(0, 0, 0, 0);
+    moveLayout->setSpacing(10);
     moveLayout->addWidget(new QLabel(QStringLiteral("水平位移 X："), movePage));
     m_moveDx = new QSpinBox(movePage);
     m_moveDx->setRange(-2000, 2000);
@@ -342,11 +405,12 @@ void RuleEditDialog::buildUi()
     auto *scrollPage = new QWidget(actionBox);
     auto *scrollLayout = new QHBoxLayout(scrollPage);
     scrollLayout->setContentsMargins(0, 0, 0, 0);
+    scrollLayout->setSpacing(10);
     m_scrollDir = new QComboBox(scrollPage);
     m_scrollDir->addItem(QStringLiteral("向上"), 1);
     m_scrollDir->addItem(QStringLiteral("向下"), -1);
     scrollLayout->addWidget(m_scrollDir);
-    scrollLayout->addWidget(new QLabel(QStringLiteral("格数："), scrollPage));
+    scrollLayout->addWidget(new QLabel(QStringLiteral("滚动格数："), scrollPage));
     m_scrollAmount = new QSpinBox(scrollPage);
     m_scrollAmount->setRange(1, 50);
     scrollLayout->addWidget(m_scrollAmount);
@@ -357,7 +421,7 @@ void RuleEditDialog::buildUi()
     root->addWidget(actionBox);
 
     // --- behaviour --------------------------------------------------------
-    m_swallow = new QCheckBox(QStringLiteral("拦截原始事件（上层程序收不到你按下的那个键）"), this);
+    m_swallow = new QCheckBox(QStringLiteral("拦截原始事件（上层程序将不会收到原按键）"), this);
     m_swallow->setObjectName(QStringLiteral("warningCheck"));
     root->addWidget(m_swallow);
 
@@ -390,10 +454,25 @@ void RuleEditDialog::buildUi()
             m_name->setCursorPosition(0);
         }
         onTriggerKindChanged();
+        updatePreview();
     });
+
+    // Live preview updates whenever any trigger or action input changes.
+    for (QComboBox *cb : {m_triggerKind, m_triggerButton, m_triggerWheel,
+                          m_actionKind, m_actionKey, m_clickButton, m_scrollDir}) {
+        connect(cb, &QComboBox::currentIndexChanged, this, &RuleEditDialog::updatePreview);
+    }
+    for (QCheckBox *chk : {m_modCtrl, m_modAlt, m_modShift, m_modWin,
+                           m_actCtrl, m_actAlt, m_actShift, m_actWin}) {
+        connect(chk, &QCheckBox::toggled, this, &RuleEditDialog::updatePreview);
+    }
+    for (QSpinBox *sb : {m_clickCount, m_moveDx, m_moveDy, m_scrollAmount}) {
+        connect(sb, &QSpinBox::valueChanged, this, &RuleEditDialog::updatePreview);
+    }
 
     onTriggerKindChanged();
     onActionKindChanged();
+    updatePreview();
 }
 
 void RuleEditDialog::loadRule(const MappingRule &rule)
@@ -440,6 +519,7 @@ void RuleEditDialog::loadRule(const MappingRule &rule)
 
     onTriggerKindChanged();
     onActionKindChanged();
+    updatePreview();
 }
 
 void RuleEditDialog::onTriggerKindChanged()
@@ -470,6 +550,32 @@ void RuleEditDialog::onActionKindChanged()
     case ActionKind::MouseMove:  m_actionStack->setCurrentIndex(2); break;
     case ActionKind::MouseScroll:m_actionStack->setCurrentIndex(3); break;
     }
+}
+
+void RuleEditDialog::updatePreview()
+{
+    if (!m_previewTrigger || !m_previewAction)
+        return;
+
+    MappingRule tmp;
+    tmp.trigger      = TriggerKind(m_triggerKind->currentData().toInt());
+    tmp.triggerVk    = m_triggerKey->capturedKey();
+    tmp.triggerBtn   = m_triggerButton->currentData().toInt();
+    tmp.wheelDir     = m_triggerWheel->currentData().toInt();
+    tmp.mods         = modifierBits(m_modCtrl->isChecked(), m_modAlt->isChecked(),
+                                    m_modShift->isChecked(), m_modWin->isChecked());
+    tmp.action       = ActionKind(m_actionKind->currentData().toInt());
+    tmp.actionVk     = quint32(m_actionKey->currentData().toUInt());
+    tmp.actionMods   = modifierBits(m_actCtrl->isChecked(), m_actAlt->isChecked(),
+                                    m_actShift->isChecked(), m_actWin->isChecked());
+    tmp.clickBtn     = m_clickButton->currentData().toInt();
+    tmp.clickCount   = m_clickCount->value();
+    tmp.moveDx       = m_moveDx->value();
+    tmp.moveDy       = m_moveDy->value();
+    tmp.scrollAmount = m_scrollDir->currentData().toInt() * m_scrollAmount->value();
+
+    m_previewTrigger->setText(describeTrigger(tmp));
+    m_previewAction->setText(describeAction(tmp));
 }
 
 void RuleEditDialog::collectRule()
@@ -548,28 +654,79 @@ MappingDialog::MappingDialog(MappingEngine *engine, QWidget *parent)
 void MappingDialog::buildUi()
 {
     setWindowTitle(QStringLiteral("按键 / 鼠标映射规则"));
-    resize(760, 500);
-    setMinimumSize(680, 440);
+    setWindowIcon(PetRenderer::makeIcon(64));
+    resize(800, 560);
+    setMinimumSize(700, 480);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(20, 18, 20, 18);
-    root->setSpacing(12);
+    root->setContentsMargins(22, 20, 22, 18);
+    root->setSpacing(14);
 
-    auto *hint = new QLabel(
-        QStringLiteral("规则从上到下匹配，命中第一条后停止。只有主菜单启用改键时，规则才会全局生效。"),
-        this);
-    hint->setWordWrap(true);
-    hint->setObjectName(QStringLiteral("dialogLead"));
-    root->addWidget(hint);
+    // --- elevated header banner -------------------------------------------
+    auto *header = new QFrame(this);
+    header->setObjectName(QStringLiteral("dialogHeader"));
+    auto *headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(16, 14, 16, 14);
+    headerLayout->setSpacing(14);
 
+    auto *avatar = new QLabel(header);
+    avatar->setPixmap(PetRenderer::makeIcon(44).pixmap(44, 44));
+    avatar->setFixedSize(44, 44);
+    headerLayout->addWidget(avatar);
+
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setContentsMargins(0, 0, 0, 0);
+    titleCol->setSpacing(3);
+    auto *title = new QLabel(QStringLiteral("按键 / 鼠标映射规则"), header);
+    title->setObjectName(QStringLiteral("dialogTitle"));
+    auto *subtitle = new QLabel(
+        QStringLiteral("规则从上到下依次匹配，命中第一条后停止；需在主菜单启用改键后全局生效。"),
+        header);
+    subtitle->setObjectName(QStringLiteral("dialogSubtitle"));
+    subtitle->setWordWrap(true);
+    titleCol->addWidget(title);
+    titleCol->addWidget(subtitle);
+    headerLayout->addLayout(titleCol, 1);
+
+    m_statusBadge = new QLabel(header);
+    m_statusBadge->setObjectName(QStringLiteral("statusBadge"));
+    headerLayout->addWidget(m_statusBadge, 0, Qt::AlignVCenter);
+
+    root->addWidget(header);
+
+    // --- toolbar row ------------------------------------------------------
+    auto *toolbar = new QHBoxLayout;
+    toolbar->setSpacing(8);
+
+    auto *addButton = new QPushButton(QStringLiteral("＋ 添加规则"), this);
+    addButton->setObjectName(QStringLiteral("addRuleButton"));
+    m_editButton = new QPushButton(QStringLiteral("编辑…"), this);
+    m_removeButton = new QPushButton(QStringLiteral("删除"), this);
+    m_removeButton->setObjectName(QStringLiteral("dangerButton"));
+
+    m_upButton = new QPushButton(QStringLiteral("↑ 上移"), this);
+    m_upButton->setObjectName(QStringLiteral("subtleButton"));
+    m_downButton = new QPushButton(QStringLiteral("↓ 下移"), this);
+    m_downButton->setObjectName(QStringLiteral("subtleButton"));
+
+    toolbar->addWidget(addButton);
+    toolbar->addWidget(m_editButton);
+    toolbar->addWidget(m_removeButton);
+    toolbar->addStretch();
+    toolbar->addWidget(m_upButton);
+    toolbar->addWidget(m_downButton);
+    root->addLayout(toolbar);
+
+    // --- rules table ------------------------------------------------------
     m_table = new QTableWidget(this);
     m_table->setColumnCount(4);
-    m_table->setHorizontalHeaderLabels({QStringLiteral("启用"), QStringLiteral("名称"),
-                                        QStringLiteral("触发"), QStringLiteral("动作")});
+    m_table->setHorizontalHeaderLabels({QStringLiteral("状态"), QStringLiteral("规则名称"),
+                                        QStringLiteral("触发条件"), QStringLiteral("执行动作")});
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    m_table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_table->verticalHeader()->setVisible(false);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -577,31 +734,30 @@ void MappingDialog::buildUi()
     m_table->setAlternatingRowColors(true);
     m_table->setShowGrid(false);
     m_table->setFocusPolicy(Qt::StrongFocus);
-    m_table->verticalHeader()->setDefaultSectionSize(39);
-    root->addWidget(m_table);
+    m_table->verticalHeader()->setDefaultSectionSize(44);
+    root->addWidget(m_table, 1);
 
-    auto *buttons = new QHBoxLayout;
-    auto *addButton = new QPushButton(QStringLiteral("添加…"), this);
-    m_editButton = new QPushButton(QStringLiteral("编辑…"), this);
-    m_removeButton = new QPushButton(QStringLiteral("删除"), this);
-    m_removeButton->setObjectName(QStringLiteral("dangerButton"));
-    auto *upButton = new QPushButton(QStringLiteral("上移"), this);
-    auto *downButton = new QPushButton(QStringLiteral("下移"), this);
+    // --- footer divider & action bar --------------------------------------
+    auto *divider = new QFrame(this);
+    divider->setObjectName(QStringLiteral("dividerLine"));
+    divider->setFrameShape(QFrame::HLine);
+    divider->setFixedHeight(1);
+    root->addWidget(divider);
 
-    buttons->addWidget(addButton);
-    buttons->addWidget(m_editButton);
-    buttons->addWidget(m_removeButton);
-    buttons->addSpacing(12);
-    buttons->addWidget(upButton);
-    buttons->addWidget(downButton);
-    buttons->addStretch();
-    root->addLayout(buttons);
+    auto *footer = new QHBoxLayout;
+    footer->setSpacing(10);
+    auto *footerHint = new QLabel(
+        QStringLiteral("提示：点击「状态」可快速启停规则，双击任意行可编辑详情"),
+        this);
+    footerHint->setObjectName(QStringLiteral("footerHint"));
+    footer->addWidget(footerHint, 1);
 
     auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("保存"));
+    box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("保存更改"));
     makePrimaryButton(box->button(QDialogButtonBox::Ok));
     box->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
-    root->addWidget(box);
+    footer->addWidget(box);
+    root->addLayout(footer);
 
     connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -609,46 +765,106 @@ void MappingDialog::buildUi()
     connect(addButton, &QPushButton::clicked, this, &MappingDialog::addRule);
     connect(m_editButton, &QPushButton::clicked, this, &MappingDialog::editRule);
     connect(m_removeButton, &QPushButton::clicked, this, &MappingDialog::removeRule);
-    connect(upButton, &QPushButton::clicked, this, [this] { moveRule(-1); });
-    connect(downButton, &QPushButton::clicked, this, [this] { moveRule(1); });
-    connect(m_table, &QTableWidget::doubleClicked, this, &MappingDialog::editRule);
-    connect(m_table, &QTableWidget::itemSelectionChanged, this, [this] {
-        const bool has = currentRow() >= 0;
-        m_editButton->setEnabled(has);
-        m_removeButton->setEnabled(has);
+    connect(m_upButton, &QPushButton::clicked, this, [this] { moveRule(-1); });
+    connect(m_downButton, &QPushButton::clicked, this, [this] { moveRule(1); });
+    connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int column) {
+        if (column == 0)
+            toggleRuleAt(row);
     });
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int, int column) {
+        if (column != 0)
+            editRule();
+    });
+    connect(m_table, &QTableWidget::itemSelectionChanged,
+            this, &MappingDialog::updateActionStates);
 
-    m_editButton->setEnabled(false);
-    m_removeButton->setEnabled(false);
+    updateActionStates();
 }
 
 void MappingDialog::reloadTable()
 {
+    int enabledCount = 0;
+    for (const MappingRule &r : m_rules) {
+        if (r.enabled)
+            ++enabledCount;
+    }
+    if (m_statusBadge) {
+        m_statusBadge->setText(QStringLiteral("已启用 %1 / %2 条")
+                                   .arg(enabledCount).arg(m_rules.size()));
+    }
+
+    QFont statusFont;
+    statusFont.setWeight(QFont::DemiBold);
+
+    QFont keyFont;
+    keyFont.setFamilies({QStringLiteral("Cascadia Mono"),
+                         QStringLiteral("Consolas"),
+                         QStringLiteral("Segoe UI Variable Text")});
+    keyFont.setWeight(QFont::Medium);
+
     m_table->setRowCount(m_rules.size());
     for (int row = 0; row < m_rules.size(); ++row) {
         const MappingRule &rule = m_rules.at(row);
 
-        auto *enabled = new QTableWidgetItem(rule.enabled ? QStringLiteral("✔") : QStringLiteral("—"));
+        auto *enabled = new QTableWidgetItem(rule.enabled
+                                                 ? QStringLiteral("● 已启用")
+                                                 : QStringLiteral("○ 已停用"));
         enabled->setTextAlignment(Qt::AlignCenter);
-        if (!rule.enabled) {
-            enabled->setForeground(QColor(0xAA, 0xAA, 0xAA));
-        }
+        enabled->setFont(statusFont);
+        enabled->setForeground(rule.enabled ? QColor(0x2A, 0x82, 0x5B)
+                                            : QColor(0x8E, 0x9F, 0xB2));
         m_table->setItem(row, 0, enabled);
 
         auto *name = new QTableWidgetItem(rule.name);
-        if (!rule.enabled)
-            name->setForeground(QColor(0xAA, 0xAA, 0xAA));
+        if (rule.enabled) {
+            QFont nameFont;
+            nameFont.setWeight(QFont::DemiBold);
+            name->setFont(nameFont);
+            name->setForeground(QColor(0x1E, 0x31, 0x45));
+        } else {
+            name->setForeground(QColor(0x8E, 0x9F, 0xB2));
+        }
         m_table->setItem(row, 1, name);
 
         auto *trigger = new QTableWidgetItem(describeTrigger(rule));
         auto *action = new QTableWidgetItem(describeAction(rule));
-        if (!rule.enabled) {
-            trigger->setForeground(QColor(0x93, 0xA2, 0xB2));
-            action->setForeground(QColor(0x93, 0xA2, 0xB2));
+        trigger->setFont(keyFont);
+        action->setFont(keyFont);
+        if (rule.enabled) {
+            trigger->setForeground(QColor(0x3B, 0x62, 0x94));
+            action->setForeground(QColor(0x2E, 0x47, 0x61));
+        } else {
+            trigger->setForeground(QColor(0x9A, 0xA9, 0xBA));
+            action->setForeground(QColor(0x9A, 0xA9, 0xBA));
         }
         m_table->setItem(row, 2, trigger);
         m_table->setItem(row, 3, action);
     }
+
+    updateActionStates();
+}
+
+void MappingDialog::updateActionStates()
+{
+    const int row = currentRow();
+    const bool has = (row >= 0 && row < m_rules.size());
+    if (m_editButton)
+        m_editButton->setEnabled(has);
+    if (m_removeButton)
+        m_removeButton->setEnabled(has);
+    if (m_upButton)
+        m_upButton->setEnabled(has && row > 0);
+    if (m_downButton)
+        m_downButton->setEnabled(has && row + 1 < m_rules.size());
+}
+
+void MappingDialog::toggleRuleAt(int row)
+{
+    if (row < 0 || row >= m_rules.size())
+        return;
+    m_rules[row].enabled = !m_rules[row].enabled;
+    reloadTable();
+    m_table->selectRow(row);
 }
 
 int MappingDialog::currentRow() const

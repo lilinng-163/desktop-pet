@@ -119,6 +119,8 @@ PetWindow::PetWindow(QWidget *parent)
     m_mousePos = PetRenderer::mouseRestPosition();
 
     m_frame.keyboardStyle = m_keyboardStyle;
+    m_frame.theme = m_catTheme;
+    m_frame.body = PetRenderer::themeBodyColor(m_catTheme);
     m_leftPawPos = PetRenderer::leftPawRestPosition(m_keyboardStyle);
     m_leftPawTarget = m_leftPawPos;
 
@@ -367,6 +369,13 @@ void PetWindow::loadConfig()
         m_keyboardStyle = KeyboardStyle(keyboardStyle);
     }
 
+    const int catTheme = root.value(QStringLiteral("catTheme"))
+                             .toInt(int(CatTheme::Blue));
+    if (catTheme >= int(CatTheme::Blue)
+        && catTheme <= int(CatTheme::Cream)) {
+        m_catTheme = CatTheme(catTheme);
+    }
+
     m_typingApps = defaultTypingApps();
     const QJsonArray apps = root.value(QStringLiteral("typingApps")).toArray();
     for (const QJsonValue &value : apps) {
@@ -405,6 +414,7 @@ void PetWindow::saveConfig()
     root.insert(QStringLiteral("mappingsEnabled"), m_mappingsOn);
     root.insert(QStringLiteral("autoHideFullscreen"), m_autoHideFullscreen);
     root.insert(QStringLiteral("keyboardStyle"), int(m_keyboardStyle));
+    root.insert(QStringLiteral("catTheme"), int(m_catTheme));
     root.insert(QStringLiteral("typingApps"), QJsonArray::fromStringList(m_typingApps));
     root.insert(QStringLiteral("posX"), pos().x());
     root.insert(QStringLiteral("posY"), pos().y());
@@ -580,6 +590,26 @@ void PetWindow::buildMenu()
         });
     }
 
+    QMenu *themeMenu = m_menu->addMenu(QStringLiteral("猫咪配色"));
+    m_catThemeGroup = new QActionGroup(themeMenu);
+    m_catThemeGroup->setExclusive(true);
+    const struct { CatTheme theme; const char *label; } themes[] = {
+        {CatTheme::Blue,   "晴空蓝白（默认）"},
+        {CatTheme::Ginger, "奶油橘猫"},
+        {CatTheme::Tuxedo, "奶牛黑猫"},
+        {CatTheme::Cream,  "樱花奶油"},
+    };
+    for (const auto &entry : themes) {
+        QAction *action = themeMenu->addAction(QString::fromUtf8(entry.label));
+        action->setCheckable(true);
+        action->setData(int(entry.theme));
+        action->setChecked(entry.theme == m_catTheme);
+        m_catThemeGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, action] {
+            setCatTheme(CatTheme(action->data().toInt()));
+        });
+    }
+
     QMenu *sizeMenu = m_menu->addMenu(QStringLiteral("显示大小"));
     auto *group = new QActionGroup(sizeMenu);
     group->setExclusive(true);
@@ -614,7 +644,7 @@ void PetWindow::buildTray()
         return;
 
     m_tray = new QSystemTrayIcon(this);
-    m_tray->setIcon(PetRenderer::makeIcon(32));
+    m_tray->setIcon(PetRenderer::makeIcon(32, m_catTheme));
     m_tray->setToolTip(QStringLiteral("桌宠 · 按键鼠标可视化"));
     // The very same QMenu instance backs the right-click menu on the scene, so
     // the two can never drift out of sync.
@@ -645,6 +675,12 @@ void PetWindow::syncMenuState()
         for (QAction *action : m_keyboardStyleGroup->actions()) {
             const QSignalBlocker blocker(action);
             action->setChecked(action->data().toInt() == int(m_keyboardStyle));
+        }
+    }
+    if (m_catThemeGroup) {
+        for (QAction *action : m_catThemeGroup->actions()) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(action->data().toInt() == int(m_catTheme));
         }
     }
 }
@@ -688,6 +724,30 @@ void PetWindow::setKeyboardStyle(KeyboardStyle style)
                           : style == KeyboardStyle::Left
                               ? QStringLiteral("切到主键区啦")
                               : QStringLiteral("完整键盘回来啦");
+    say(label, 1500);
+    saveConfig();
+    syncMenuState();
+    update();
+}
+
+void PetWindow::setCatTheme(CatTheme theme)
+{
+    if (theme == m_catTheme)
+        return;
+
+    m_catTheme = theme;
+    m_frame.theme = theme;
+    m_frame.body = PetRenderer::themeBodyColor(theme);
+
+    setWindowIcon(PetRenderer::makeIcon(64, theme));
+    if (m_tray)
+        m_tray->setIcon(PetRenderer::makeIcon(32, theme));
+
+    const QString label = theme == CatTheme::Ginger ? QStringLiteral("奶油橘猫登场～")
+                        : theme == CatTheme::Tuxedo ? QStringLiteral("午夜黑猫上线")
+                        : theme == CatTheme::Cream  ? QStringLiteral("樱花奶油换装～")
+                                                    : QStringLiteral("晴空蓝白回来啦");
+    setMood(Mood::Happy, 1400);
     say(label, 1500);
     saveConfig();
     syncMenuState();
@@ -845,17 +905,20 @@ void PetWindow::resetRules()
 void PetWindow::showAbout()
 {
     QMessageBox box(this);
-    box.setWindowTitle(QStringLiteral("关于"));
-    box.setIconPixmap(PetRenderer::makeIcon(64).pixmap(64, 64));
+    box.setWindowTitle(QStringLiteral("关于桌宠"));
+    box.setIconPixmap(PetRenderer::makeIcon(64, m_catTheme).pixmap(64, 64));
     box.setTextFormat(Qt::RichText);
     box.setText(QStringLiteral(
-        "<b>桌宠 · 按键鼠标可视化</b><br><br>"
-        "猫的左边爪子跟着你按下的键走，右边爪子跟着你的鼠标动。<br>"
-        "基于 Qt 6 + Win32 底层钩子（WH_KEYBOARD_LL / WH_MOUSE_LL）。<br><br>"
-        "· 左键拖动：移动位置<br>"
-        "· 右键：打开菜单<br>"
-        "· 托盘图标：菜单常驻入口<br>"
-        "· 配置保存在 <code>%1</code>").arg(configFilePath()));
+        "<div style='line-height:1.6;'>"
+        "<div style='font-size:15px;font-weight:700;color:#1E3145;'>桌宠 · 键鼠可视化</div>"
+        "<div style='color:#5A718A;margin-bottom:8px;'>Qt 6 + Win32 全局输入钩子实时绘制</div>"
+        "猫咪的左爪会跟着你按下的键走，右爪跟着你的鼠标同步移动。<br><br>"
+        "<b style='color:#2A435E;'>常用操作</b><br>"
+        "· <b>左键拖动</b>：调整桌面位置<br>"
+        "· <b>左键单击 / 双击</b>：摸摸互动<br>"
+        "· <b>右键 / 托盘图标</b>：切换配色、键盘样式与映射规则<br><br>"
+        "<span style='color:#698099;font-size:12px;'>配置文件：<code>%1</code></span>"
+        "</div>").arg(configFilePath()));
     box.exec();
 }
 
@@ -983,6 +1046,8 @@ void PetWindow::tick()
 
     // --- publish frame state ----------------------------------------------
     m_frame.mood = m_mood;
+    m_frame.theme = m_catTheme;
+    m_frame.body = PetRenderer::themeBodyColor(m_catTheme);
     m_frame.keyboardStyle = m_keyboardStyle;
     m_frame.pressedKeys = m_pressedKeys;
     m_frame.leftPaw = m_leftPawPos;

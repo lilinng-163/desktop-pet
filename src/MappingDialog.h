@@ -73,8 +73,12 @@ private:
     void collectRule();
     void onTriggerKindChanged();
     void onActionKindChanged();
+    void updatePreview();
 
     MappingRule m_rule;
+
+    QLabel      *m_previewTrigger = nullptr;
+    QLabel      *m_previewAction  = nullptr;
 
     QLineEdit   *m_name = nullptr;
     QCheckBox   *m_enabled = nullptr;
@@ -120,6 +124,8 @@ public:
 private:
     void buildUi();
     void reloadTable();
+    void updateActionStates();
+    void toggleRuleAt(int row);
     void addRule();
     void editRule();
     void removeRule();
@@ -129,9 +135,12 @@ private:
     MappingEngine     *m_engine = nullptr;
     QList<MappingRule> m_rules;
 
-    QTableWidget *m_table = nullptr;
-    QPushButton  *m_editButton = nullptr;
+    QLabel       *m_statusBadge  = nullptr;
+    QTableWidget *m_table        = nullptr;
+    QPushButton  *m_editButton   = nullptr;
     QPushButton  *m_removeButton = nullptr;
+    QPushButton  *m_upButton     = nullptr;
+    QPushButton  *m_downButton   = nullptr;
 };
 
 } // namespace pet

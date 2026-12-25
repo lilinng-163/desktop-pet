@@ -51,79 +51,171 @@ void installApplicationStyle(QApplication &app)
 
     // Keep the transparent pet canvas untouched.  The style is deliberately
     // scoped to menus, dialogs and their controls so the utility surfaces feel
-    // like one calm control panel built from the cat's own colour language.
+    // like one calm, modern desktop control panel derived from the cat's palette.
     app.setStyleSheet(QStringLiteral(R"QSS(
         QDialog, QMessageBox {
-            background: #F5F8FC;
-            color: #24384C;
+            background: #F2F6FB;
+            color: #1E3145;
         }
         QDialog QLabel {
-            color: #344B63;
+            color: #30475E;
         }
-        QLabel#dialogLead {
-            color: #536B84;
-            font-size: 13px;
-            padding: 2px 1px 8px 1px;
+        QFrame#dialogHeader {
+            background: #FFFFFF;
+            border: 1px solid #DAE3EF;
+            border-radius: 12px;
+        }
+        QLabel#dialogTitle {
+            color: #1E3145;
+            font-size: 16px;
+            font-weight: 700;
+        }
+        QLabel#dialogSubtitle {
+            color: #5A718A;
+            font-size: 12px;
+        }
+        QLabel#statusBadge {
+            color: #2E64A1;
+            background: #E8F1FC;
+            border: 1px solid #C8DCF5;
+            border-radius: 11px;
+            padding: 4px 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        QFrame#rulePreviewCard {
+            background: #FFFFFF;
+            border: 1px solid #D6E2F0;
+            border-radius: 11px;
+        }
+        QLabel#previewTag {
+            color: #607891;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        QLabel#previewPill {
+            color: #2A578D;
+            background: #EAF2FC;
+            border: 1px solid #C7DBF4;
+            border-radius: 7px;
+            padding: 4px 10px;
+            font-weight: 600;
+        }
+        QLabel#previewPillAction {
+            color: #9A482B;
+            background: #FFF1EB;
+            border: 1px solid #F6CFC0;
+            border-radius: 7px;
+            padding: 4px 10px;
+            font-weight: 600;
+        }
+        QLabel#previewArrow {
+            color: #7A91A9;
+            font-size: 15px;
+            font-weight: 700;
+        }
+        QLabel#mutedHint, QLabel#footerHint {
+            color: #657C94;
+            font-size: 12px;
+        }
+        QFrame#dividerLine {
+            background: #DCE5F0;
+            border: none;
         }
         QGroupBox {
             background: #FFFFFF;
-            border: 1px solid #D7E0EC;
-            border-radius: 10px;
-            margin-top: 13px;
-            padding: 15px 12px 11px 12px;
+            border: 1px solid #DAE3EF;
+            border-radius: 11px;
+            margin-top: 14px;
+            padding: 16px 14px 12px 14px;
             font-weight: 600;
-            color: #344B63;
+            color: #253C54;
         }
         QGroupBox::title {
             subcontrol-origin: margin;
             subcontrol-position: top left;
-            left: 11px;
-            padding: 0 6px;
-            background: #F5F8FC;
+            left: 12px;
+            padding: 1px 8px;
+            border-radius: 6px;
+            background: #F2F6FB;
+            color: #365270;
         }
         QLineEdit, QComboBox, QSpinBox {
-            min-height: 22px;
-            padding: 5px 8px;
-            color: #24384C;
+            min-height: 24px;
+            padding: 5px 10px;
+            color: #1E3145;
             background: #FFFFFF;
-            border: 1px solid #B9C8D9;
-            border-radius: 7px;
-            selection-background-color: #7CA9E3;
+            border: 1px solid #C2D0E0;
+            border-radius: 8px;
+            selection-background-color: #78A8E6;
+            selection-color: #FFFFFF;
         }
         QLineEdit:hover, QComboBox:hover, QSpinBox:hover {
-            border-color: #7CA9E3;
+            border-color: #78A8E6;
+            background: #FCFDFE;
         }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
             border: 2px solid #4C79B5;
-            padding: 4px 7px;
+            padding: 4px 9px;
         }
         QComboBox::drop-down {
-            width: 24px;
+            width: 26px;
             border: none;
+            border-top-right-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+        QComboBox QAbstractItemView {
+            background: #FFFFFF;
+            border: 1px solid #C8D6E6;
+            border-radius: 8px;
+            padding: 4px;
+            selection-background-color: #E6F0FC;
+            selection-color: #1E3145;
+            outline: none;
         }
         QPushButton {
-            min-height: 24px;
-            padding: 5px 13px;
-            color: #29445F;
-            background: #E7EFF9;
-            border: 1px solid #C5D4E5;
-            border-radius: 7px;
+            min-height: 26px;
+            padding: 5px 14px;
+            color: #26425E;
+            background: #E8F0FA;
+            border: 1px solid #C8D8EA;
+            border-radius: 8px;
+            font-weight: 500;
         }
         QPushButton:hover {
-            background: #DCEAF9;
-            border-color: #7CA9E3;
+            background: #DCE9F9;
+            border-color: #7FA9E0;
         }
         QPushButton:pressed {
-            background: #CBDDF2;
+            background: #CCDEF4;
         }
         QPushButton:focus {
             border: 2px solid #4C79B5;
-            padding: 4px 12px;
+            padding: 4px 13px;
         }
         QPushButton:disabled {
-            color: #93A2B2;
-            background: #EEF2F6;
-            border-color: #DCE3EB;
+            color: #9AA9B9;
+            background: #EFF3F8;
+            border-color: #DFE6EF;
+        }
+        QPushButton#addRuleButton {
+            color: #26548C;
+            background: #E3EFFC;
+            border: 1px solid #B7D1F0;
+            font-weight: 600;
+        }
+        QPushButton#addRuleButton:hover {
+            background: #D4E6FA;
+            border-color: #78A8E6;
+        }
+        QPushButton#subtleButton {
+            color: #46607A;
+            background: #FFFFFF;
+            border: 1px solid #D3DEEB;
+        }
+        QPushButton#subtleButton:hover {
+            background: #F4F8FD;
+            border-color: #9BBCE6;
         }
         QPushButton#primaryButton {
             color: #FFFFFF;
@@ -136,76 +228,139 @@ void installApplicationStyle(QApplication &app)
             border-color: #3E6BA6;
         }
         QPushButton#captureButton {
-            background: #FFFFFF;
-            border: 1px dashed #7CA9E3;
-            color: #3E6BA6;
+            background: #F8FBFF;
+            border: 1.5px dashed #78A8E6;
+            color: #346099;
+            font-weight: 600;
+            padding: 6px 14px;
+        }
+        QPushButton#captureButton:hover {
+            background: #EEF5FE;
+            border-color: #4C79B5;
+        }
+        QPushButton#captureButton[capturing="true"] {
+            background: #FFF2EC;
+            border: 1.5px solid #FF8E64;
+            color: #B44D29;
         }
         QPushButton#dangerButton {
-            color: #A64F3C;
-            background: #FFF4EF;
-            border-color: #F0C9BA;
+            color: #B04A35;
+            background: #FFF4F0;
+            border-color: #F2C9BC;
+        }
+        QPushButton#dangerButton:hover {
+            background: #FFE8E0;
+            border-color: #E79F88;
+        }
+        QPushButton#dangerButton:disabled {
+            color: #B6A6A2;
+            background: #F7F3F2;
+            border-color: #E7DFDD;
         }
         QCheckBox {
-            spacing: 7px;
-            color: #344B63;
+            spacing: 8px;
+            color: #2D445C;
+        }
+        QCheckBox::indicator {
+            width: 16px;
+            height: 16px;
+            border-radius: 5px;
+            border: 1.5px solid #B5C5D8;
+            background: #FFFFFF;
+        }
+        QCheckBox::indicator:hover {
+            border-color: #6B9CE0;
+        }
+        QCheckBox::indicator:checked {
+            background: #4C79B5;
+            border-color: #4C79B5;
         }
         QCheckBox#warningCheck {
-            padding: 8px 10px;
-            color: #8F4937;
-            background: #FFF4EF;
-            border: 1px solid #F0D1C5;
-            border-radius: 7px;
+            padding: 10px 12px;
+            color: #92462F;
+            background: #FFF5F0;
+            border: 1px solid #F2CFC2;
+            border-radius: 9px;
+            font-weight: 500;
+        }
+        QCheckBox#warningCheck::indicator:checked {
+            background: #E8744B;
+            border-color: #E8744B;
         }
         QTableWidget {
-            color: #2C4259;
+            color: #263D55;
             background: #FFFFFF;
-            alternate-background-color: #F7F9FC;
-            border: 1px solid #D7E0EC;
-            border-radius: 9px;
+            alternate-background-color: #F8FAFD;
+            border: 1px solid #DAE3EF;
+            border-radius: 11px;
             gridline-color: transparent;
-            selection-color: #24384C;
-            selection-background-color: #DCEAF9;
+            selection-color: #1E3145;
+            selection-background-color: #E3EFFC;
             outline: none;
         }
         QHeaderView::section {
-            padding: 8px 7px;
-            color: #536B84;
-            background: #EAF0F7;
+            padding: 10px 10px;
+            color: #546C85;
+            background: #EDF3FA;
             border: none;
-            border-bottom: 1px solid #D1DCE8;
+            border-bottom: 1px solid #D5E0EC;
+            font-size: 12px;
             font-weight: 600;
         }
         QTableWidget::item {
-            padding: 6px;
+            padding: 8px 10px;
             border: none;
+            border-bottom: 1px solid #EFF3F8;
+        }
+        QTableWidget::item:selected {
+            background: #E3EFFC;
+            color: #1E3145;
+        }
+        QScrollBar:vertical {
+            background: transparent;
+            width: 8px;
+            margin: 4px 2px;
+        }
+        QScrollBar::handle:vertical {
+            background: #C7D4E3;
+            border-radius: 4px;
+            min-height: 28px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background: #9CB4CF;
+        }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            height: 0px;
         }
         QMenu {
-            padding: 6px;
-            color: #24384C;
+            padding: 7px;
+            color: #1E3145;
             background: #FFFFFF;
-            border: 1px solid #C8D4E2;
-            border-radius: 8px;
+            border: 1px solid #CBD7E6;
+            border-radius: 10px;
         }
         QMenu::item {
-            padding: 7px 30px 7px 12px;
-            border-radius: 5px;
+            padding: 7px 32px 7px 14px;
+            border-radius: 6px;
         }
         QMenu::item:selected {
-            background: #E2ECF8;
+            background: #E6F0FC;
+            color: #1A3656;
         }
         QMenu::item:disabled {
             color: #9AA8B6;
         }
         QMenu::separator {
             height: 1px;
-            margin: 5px 9px;
-            background: #E1E7EF;
+            margin: 6px 10px;
+            background: #E5ECF4;
         }
         QToolTip {
             color: #FFFFFF;
-            background: #24384C;
-            border: 1px solid #24384C;
-            padding: 5px;
+            background: #1E3145;
+            border: 1px solid #2C445E;
+            border-radius: 6px;
+            padding: 6px 8px;
         }
     )QSS"));
 }
@@ -568,7 +723,7 @@ int runSelfTest()
 // ignores the synthesised events a test would have to use to drive it.
 static int renderToFile(const QString &path, const QString &keys, const QString &buttons,
                         const QString &bg, const QString &mouseNx,
-                        const QString &keyboardName)
+                        const QString &keyboardName, const QString &themeName)
 {
     const int factor = 3;
     const QSize canvas = PetRenderer::canvasUnits();
@@ -591,6 +746,23 @@ static int renderToFile(const QString &path, const QString &keys, const QString 
                       .arg(keyboardName));
         return 2;
     }
+
+    const QString theme = themeName.trimmed().toLower();
+    if (theme.isEmpty() || theme == QStringLiteral("blue"))
+        frame.theme = CatTheme::Blue;
+    else if (theme == QStringLiteral("ginger"))
+        frame.theme = CatTheme::Ginger;
+    else if (theme == QStringLiteral("tuxedo"))
+        frame.theme = CatTheme::Tuxedo;
+    else if (theme == QStringLiteral("cream"))
+        frame.theme = CatTheme::Cream;
+    else {
+        writeLine(QStringLiteral("render: unknown theme '%1' (use blue, ginger, tuxedo or cream)")
+                      .arg(themeName));
+        return 2;
+    }
+    frame.body = PetRenderer::themeBodyColor(frame.theme);
+
     frame.time = 0.4;
     frame.mood = Mood::Idle;
     frame.leftPaw = PetRenderer::leftPawRestPosition(frame.keyboardStyle);
@@ -669,7 +841,7 @@ static int renderSettingsPreview(const QString &path)
     engine.setRules(defaultRules());
 
     MappingDialog dialog(&engine);
-    dialog.resize(dialog.sizeHint().expandedTo(QSize(760, 500)));
+    dialog.resize(dialog.sizeHint().expandedTo(QSize(800, 560)));
     dialog.show();
     QApplication::processEvents();
     const QPixmap pixmap = dialog.grab();
@@ -820,7 +992,10 @@ int main(int argc, char *argv[])
         const int keyboardAt = arguments.indexOf(QStringLiteral("--keyboard"));
         const QString keyboard = (keyboardAt >= 0 && keyboardAt + 1 < arguments.size())
                                      ? arguments.at(keyboardAt + 1) : QString();
-        return renderToFile(path, keys, buttons, bg, mouseNx, keyboard);
+        const int themeAt = arguments.indexOf(QStringLiteral("--theme"));
+        const QString theme = (themeAt >= 0 && themeAt + 1 < arguments.size())
+                                  ? arguments.at(themeAt + 1) : QString();
+        return renderToFile(path, keys, buttons, bg, mouseNx, keyboard, theme);
     }
 
     if (arguments.contains(QStringLiteral("--render-settings"))) {

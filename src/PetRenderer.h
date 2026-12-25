@@ -37,6 +37,13 @@ enum class KeyboardStyle {
     Full = 2, // current full keyboard
 };
 
+enum class CatTheme {
+    Blue   = 0, // signature sky-blue & cream-white cat
+    Ginger = 1, // warm tangerine tabby
+    Tuxedo = 2, // sleek charcoal-ink cat
+    Cream  = 3, // soft sakura cream-white cat
+};
+
 // One frame's worth of state.  The window derives this from the input it has
 // seen and the elapsed time; the renderer is a pure function of it.
 struct PetFrame {
@@ -45,7 +52,8 @@ struct PetFrame {
     qreal   blink  = 0.0; // 0 = open, 1 = fully shut
     QPointF gaze;         // -1..1 pupil offset, follows the real cursor
     Mood    mood   = Mood::Idle;
-    QColor  body   = QColor(0x7C, 0xA9, 0xE3); // blue, halfway to white
+    CatTheme theme = CatTheme::Blue;
+    QColor  body   = QColor(0x78, 0xA8, 0xE6); // synced with theme by default
     KeyboardStyle keyboardStyle = KeyboardStyle::Full;
 
     // --- what the user is doing right now ---------------------------------
@@ -72,7 +80,10 @@ public:
     static void render(QPainter &painter, const QSize &size, const PetFrame &frame);
 
     // The same cat's head, cropped, for the window and tray icon.
-    static QIcon makeIcon(int size = 64);
+    static QIcon makeIcon(int size = 64, CatTheme theme = CatTheme::Blue);
+
+    // Canonical base coat colour for each built-in theme.
+    static QColor themeBodyColor(CatTheme theme);
 
     // Canvas units, so the window can size and position itself consistently.
     static QSize canvasUnits();

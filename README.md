@@ -16,6 +16,7 @@
   - **游戏区**：WASD 及周围常用按键，同时保留鼠标区域
   - **主键区**：完整字母主键区，不显示方向键
   - **完整键盘**：主键区与方向键全部显示
+- 四种可切换的猫咪配色主题：晴空蓝白（默认）、奶油橘猫、奶牛黑猫、樱花奶油
 - 根据当前屏幕尺寸自动缩放，支持小 / 中 / 大三档
 - 支持拖动位置、窗口置顶和鼠标穿透
 - 全屏游戏或视频时可自动隐藏，编辑器与终端可继续显示
@@ -53,6 +54,7 @@
 
 - **显示桌宠**：显示或隐藏桌宠
 - **键盘样式**：切换三种键盘布局
+- **猫咪配色**：切换晴空蓝白、奶油橘猫、奶牛黑猫、樱花奶油主题
 - **显示大小**：选择小、中、大尺寸
 - **窗口置顶**：保持桌宠位于其他窗口上方
 - **鼠标穿透**：让点击落到桌宠下方的窗口
@@ -147,6 +149,9 @@ build/bin/DesktopPet.exe --render preview.png --keys "W,A,S,D" --buttons "left"
 
 # 选择键盘样式：wasd / left / full
 build/bin/DesktopPet.exe --render preview.png --keyboard wasd
+
+# 选择猫咪配色：blue / ginger / tuxedo / cream
+build/bin/DesktopPet.exe --render preview.png --theme ginger
 
 # 指定不透明背景色
 build/bin/DesktopPet.exe --render preview.png --bg "#F4F7FB"
